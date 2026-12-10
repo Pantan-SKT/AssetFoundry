@@ -151,7 +151,7 @@
     try { const r = await request(path, obj); if (message) notify(message); await loadState(); return r; }
     catch (e) { notify(e.message, true); throw e; }
   }
-  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', assets:'Asset-Bibliothek', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
+  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', assets:'Asset-Bibliothek', optimizer:'Blender Optimizer', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
   const L = key => t(labels[key] || key);
   function navigate(next) {
     page = next;
@@ -160,6 +160,7 @@
     $('crumb').textContent = L(next);
     if (next === 'workflow') inspectWorkflow(true);
     if (next === 'scenes') {if (!sceneModelsLoaded) sceneFetchModels();loadSceneStatus();}
+    if (next === 'optimizer') loadOptimizer();
     if (next === 'assets') setTimeout(() => $('assetSearch').focus(), 60);
     loadState();
     window.scrollTo({top:0, behavior:'smooth'});
@@ -399,7 +400,7 @@
   $('modalConfirm').onclick = () => { closeModal(document.querySelector('input[name=modalChoice]:checked')?.value || 'confirm'); };
   window.addEventListener('keydown', e=> { if(e.key==='Escape')closeModal(null); });
   async function showStart() {
-    if (!state || state.running || state.scanning) { notify(t('Ein Auftrag oder Scan ist bereits aktiv.'),true);return; }
+    if (!state || state.running || state.scene_running || state.optimizer_running || state.scanning) { notify(t('Ein Auftrag oder Scan ist bereits aktiv.'),true);return; }
     const c=state.counts;
     if(!c.selected){notify(t('Wähle zuerst mindestens ein Asset.'),true);navigate('assets');return;}
     const options = c.selected_existing ? [
@@ -535,6 +536,68 @@
   const SCENE_CATEGORIES = ['Characters','Props','Architecture','Vegetation','Vehicles','Environment','Other'];
   let sceneDraft = [], sceneId = '', sceneCurrentName = '', sceneBusy = false, sceneRefreshing = false;
   let sceneModelsLoaded = false, scenePreviewObjectUrl = '';
+  // Scene thumbnails reuse the authenticated, bounded PNG thumbnail API.
+  // Never leak the session token into an image src URL or fetch full RGBA files
+  // just to paint the overview. Cache blob URLs only for this project root.
+  const sceneThumbCache = new Map(), sceneThumbPending = new Map(), sceneThumbErrors = new Set();
+  let sceneThumbRoot = '', sceneThumbGeneration = 0, sceneTimerData = null;
+  function clearSceneThumbnails() {
+    sceneThumbGeneration++;
+    for (const url of sceneThumbCache.values()) URL.revokeObjectURL(url);
+    sceneThumbCache.clear(); sceneThumbPending.clear(); sceneThumbErrors.clear();
+  }
+  function sceneThumbKey(scene, item) {
+    return JSON.stringify([sceneThumbRoot, scene.id, item.slug, item.output]);
+  }
+  function displaySceneThumbnail(img, scene, item) {
+    const key = sceneThumbKey(scene, item);
+    const current = sceneThumbCache.get(key);
+    if (current) { img.src = current; img.hidden = false; return; }
+    if (sceneThumbErrors.has(key)) return;
+    if (!sceneThumbPending.has(key)) {
+      const generation = sceneThumbGeneration;
+      const url = '/api/scene/thumbnail?' + new URLSearchParams({id:scene.id, slug:item.slug});
+      const task = (async () => {
+        const response = await fetch(url, {
+          headers:{'X-AssetFoundry-Token':token,'Accept-Language':i18n.language},cache:'no-store'
+        });
+        if (!response.ok || !(response.headers.get('Content-Type') || '').startsWith('image/png'))
+          throw new Error(t('Miniaturansicht nicht verfügbar'));
+        const blob = await response.blob();
+        if (!blob.size || blob.size > 2 * 1024 * 1024) throw new Error(t('Thumbnail zu gross'));
+        const result = URL.createObjectURL(blob);
+        if (generation !== sceneThumbGeneration) { URL.revokeObjectURL(result); return ''; }
+        sceneThumbCache.set(key, result);
+        return result;
+      })().catch(() => { if (generation === sceneThumbGeneration) sceneThumbErrors.add(key); return ''; })
+        .finally(() => { if (generation === sceneThumbGeneration) sceneThumbPending.delete(key); });
+      sceneThumbPending.set(key, task);
+    }
+    sceneThumbPending.get(key).then(url => {
+      if (url && img.isConnected && sceneThumbCache.get(key) === url) {
+        img.src = url; img.hidden = false;
+      }
+    });
+  }
+  function sceneTimeSnapshot(record, live, serverNow) {
+    const known = Number.isFinite(record?.active_seconds) || Number.isFinite(record?.active_since);
+    if (!known) return null; // Existing v1.3.2 runs had no duration metadata.
+    const since = Number(record?.active_since) || 0;
+    return {seconds:Math.max(0,Number(record?.active_seconds)||0) +
+      (live && since > 0 ? Math.max(0,serverNow-since) : 0),live:live && since > 0};
+  }
+  function renderSceneTimes() {
+    if (!sceneTimerData || page !== 'scenes') return;
+    const {total,last,itemTimes,at} = sceneTimerData;
+    const liveAge = Math.max(0,(Date.now()-at)/1000);
+    const stamp = timer => timer ? formatElapsed(timer.seconds + (timer.live ? liveAge : 0)) : '—';
+    setText('sceneElapsed',stamp(total));
+    setText('sceneLastElapsed',stamp(last));
+    document.querySelectorAll('#sceneSavedItems [data-scene-timer]').forEach(node => {
+      node.textContent = stamp(itemTimes.get(node.dataset.sceneTimer));
+    });
+  }
+
   const sceneT = (s) => t(s);
   const SCENE_STATUSES = {pending:'Ausstehend',running:'Läuft',done:'Fertig',error:'Fehler',uncertain:'Unklar',
     excluded:'Character – separate Rigging-Pipeline',
@@ -648,6 +711,7 @@
     try{
       const result=await request('/api/scene/prepare',{source_path,name,items:sceneDraft});
       sceneId=result.scene.id;
+      clearSceneThumbnails();
       notify(sceneT('Szene wurde vorbereitet. Jetzt kannst du die 2D-Bilder erzeugen.'));
       await loadSceneStatus();
     }catch(e){notify(e.message,true);}
@@ -655,6 +719,11 @@
   };
   async function loadSceneStatus(){
     if(sceneRefreshing||!state?.settings?.root)return;
+    if (sceneThumbRoot !== state.settings.root) {
+      clearSceneThumbnails();
+      if (sceneThumbRoot) sceneId = ''; // A new project has different scene IDs.
+      sceneThumbRoot = state.settings.root;
+    }
     sceneRefreshing=true;
     try{
       const payload=await request('/api/scene/state'+(sceneId?'?'+new URLSearchParams({id:sceneId}):''));
@@ -685,6 +754,10 @@
       $('sceneRunStatus').textContent=scene?sceneT(SCENE_STATUSES[scene.state]||scene.state):sceneT('Bereit');
       const rows=$('sceneSavedItems');rows.replaceChildren();
       if(!scene){
+        sceneTimerData = null;
+        $('sceneElapsed').textContent='—'; $('sceneLastElapsed').textContent='—';
+        $('sceneLastName').textContent='—';
+        $('sceneTimingHint').textContent=sceneT('Aktive Verarbeitungszeit, ohne Pausen');
         $('sceneProgressLabel').textContent=sceneT('Noch keine Szene');
         $('sceneProgressNumber').textContent='0 / 0';$('sceneProgressBar').style.width='0%';
         const p=document.createElement('p');p.className='hint-text';p.textContent=sceneT('Keine Szene gespeichert.');rows.append(p);return;
@@ -695,26 +768,64 @@
       $('sceneProgressLabel').textContent=scene.name+' · '+sceneT(SCENE_STATUSES[scene.state]||scene.state)+(blocked?' · '+blocked+' '+sceneT('Fehler'):'');
       $('sceneProgressNumber').textContent=done+' / '+total;
       $('sceneProgressBar').style.width=total?(done/total*100)+'%':'0%';
+      const runningHere = isActive && payload.active_scene === scene.id && scene.state === 'running';
+      const serverNow = Number(payload.server_time) || Date.now()/1000;
+      const itemTimes = new Map();
+      scene.items.forEach(item => {
+        itemTimes.set(item.slug,sceneTimeSnapshot(item,runningHere && item.status==='running',serverNow));
+      });
+      const current = runningHere ? scene.items.find(it=>it.category!=='Characters' && it.status==='running') : null;
+      const mostRecent = [...scene.items].filter(it=>it.category!=='Characters' &&
+        it.status !== 'pending' && it.status !== 'excluded')
+        .sort((a,b)=>(Number(b.finished_at)||0)-(Number(a.finished_at)||0))[0];
+      const lastItem = current || mostRecent;
+      $('sceneLastName').textContent = lastItem?.name || '—';
+      sceneTimerData = {total:sceneTimeSnapshot(scene,runningHere,serverNow),
+        last:lastItem ? itemTimes.get(lastItem.slug) : null,itemTimes,at:Date.now()};
+      $('sceneTimingHint').textContent = sceneTimerData.total ?
+        sceneT('Aktive Verarbeitungszeit, ohne Pausen') :
+        sceneT('Keine Zeitdaten für ältere Szenen verfügbar');
       scene.items.forEach(item=>{
         const el=document.createElement('div');el.className='scene-saved-item';
-        const name=document.createElement('div');
+        const thumb=document.createElement('div');thumb.className='scene-thumb-frame';
+        if(item.status==='done' && item.output && item.category!=='Characters') {
+          const button=document.createElement('button');button.type='button';button.className='scene-thumb-button';
+          button.title=sceneT('Bild vergrössern');
+          button.setAttribute('aria-label',sceneT('Bild vergrössern:')+' '+item.name);
+          const placeholder=document.createElement('span');placeholder.className='scene-thumb-placeholder';
+          placeholder.innerHTML=ICON('i-image');
+          const img=document.createElement('img');img.className='scene-thumb';img.alt=item.name;
+          img.hidden=true;img.loading='lazy';
+          button.append(placeholder,img);
+          button.onclick=()=>openScenePreview(scene.id,item.slug,item.name,item.output);
+          thumb.append(button);
+          displaySceneThumbnail(img,scene,item);
+        } else {
+          thumb.classList.add('empty');
+          const placeholder=document.createElement('span');placeholder.className='scene-thumb-placeholder';
+          placeholder.innerHTML=ICON('i-image');thumb.append(placeholder);
+        }
+        const name=document.createElement('div');name.className='scene-item-details';
         const strong=document.createElement('strong');strong.textContent=item.name;
         const small=document.createElement('small');small.textContent=item.category;name.append(strong,small);
+        const statusBox=document.createElement('div');statusBox.className='scene-item-progress';
         const status=document.createElement('div');status.className='scene-state '+(item.status==='done'?'done':item.status==='error'||item.status==='uncertain'?'failed':'');
         status.textContent=sceneT(SCENE_STATUSES[item.status]||item.status);
+        const timeLabel=document.createElement('small');timeLabel.textContent=sceneT('Bearbeitungszeit');
+        const elapsed=document.createElement('strong');elapsed.className='mono-time scene-item-time';
+        elapsed.dataset.sceneTimer=item.slug;elapsed.textContent='—';
+        statusBox.append(status,timeLabel,elapsed);
+        const output=document.createElement('div');output.className='scene-item-output';
         const path=document.createElement('div');path.className='scene-output';
         path.textContent=item.output||item.error||(item.stage?item.stage+' · '+item.prompt_id:'–');
-        const actions=document.createElement('div');
-        if(item.status==='done'){
-          const btn=document.createElement('button');btn.className='small-outline';btn.textContent=sceneT('Vorschau');
-          btn.onclick=()=>openScenePreview(scene.id,item.slug,item.name,item.output);actions.append(btn);
-        }
-        if(['error','uncertain'].includes(item.status)){
+        output.append(path);
+        if(['error','uncertain'].includes(item.status)) {
           const btn=document.createElement('button');btn.className='small-outline';btn.textContent=sceneT('Job zurücksetzen');
-          btn.disabled=isActive;btn.onclick=()=>resetSceneItem(scene.id,item.slug);actions.append(btn);
+          btn.disabled=isActive;btn.onclick=()=>resetSceneItem(scene.id,item.slug);output.append(btn);
         }
-        el.append(name,status,path,actions);rows.append(el);
+        el.append(thumb,name,statusBox,output);rows.append(el);
       });
+      renderSceneTimes();
     }catch(e){
       $('sceneRunStatus').textContent=sceneT('Fehler');
       $('sceneErrorBanner').hidden=false;
@@ -722,9 +833,9 @@
     }
     finally{sceneRefreshing=false;}
   }
-  $('sceneSaved').onchange=e=>{sceneId=e.target.value;loadSceneStatus();};
+  $('sceneSaved').onchange=e=>{sceneId=e.target.value;clearSceneThumbnails();loadSceneStatus();};
   $('sceneShowSource').onclick=()=>{if(sceneId)openScenePreview(sceneId,'',sceneCurrentName,'Szenenoriginal');};
-  $('sceneRefresh').onclick=()=>loadSceneStatus();
+  $('sceneRefresh').onclick=()=>{sceneThumbErrors.clear();loadSceneStatus();};
   $('sceneStart').onclick=async()=>{
     if(!sceneId)return;
     try{await request('/api/scene/start',{id:sceneId,kontext_path:$('sceneKontext').value.trim(),background_path:$('sceneBg').value.trim()});
@@ -760,7 +871,106 @@
   // Poll scene progress independently without changing draft inputs during review.
   setInterval(()=>{if(page==='scenes' && !sceneBusy)loadSceneStatus();},3000);
 
+
+  // Runner 03: Blender optimizer. Its queue is intentionally independent of PNG/ComfyUI.
+  let optFiles=[], optSelected=new Set(), optJobs={}, optRun={}, optBusy=false, optPathLoaded=false;
+  async function loadOptimizer(){
+    if(optBusy || !state?.settings?.root)return;
+    optBusy=true;
+    try{
+      const result=await request('/api/optimizer/state');
+      optFiles=result.files||[];optJobs=result.jobs||{};optRun=result.run||{};
+      optSelected=new Set([...optSelected].filter(x=>optFiles.some(f=>f.rel===x && f.valid)));
+      $('optCount').textContent=String(optFiles.length);
+      if(!optPathLoaded){$('optBlenderPath').value=result.blender_path||'';optPathLoaded=true;}
+      $('optRunStatus').textContent=t(optRun.state||'Bereit');
+      const running=!!optRun.running;
+      $('optStart').disabled=running || !!state.running || !!state.scene_running || !!state.scanning;
+      $('optPause').disabled=!running;
+      const selected=(optRun.selected||[]);
+      const completed=selected.filter(rel=>['done','skipped','failed'].includes(optJobs[rel]?.status)).length;
+      $('optProgress').textContent=completed+' / '+selected.length;
+      $('optProgressBar').style.width=(selected.length?100*completed/selected.length:0)+'%';
+      const container=$('optRows');container.replaceChildren();
+      if(!optFiles.length){const p=document.createElement('p');p.className='hint-text';p.textContent=t('Noch keine High-Poly-GLBs gefunden.');container.append(p);}
+      for(const file of optFiles){
+        const job=optJobs[file.rel]||{};
+        const row=document.createElement('div');row.className='optimizer-file';
+        const check=document.createElement('input');check.type='checkbox';check.checked=optSelected.has(file.rel);
+        check.disabled=!file.valid||running;
+        check.setAttribute('aria-label',t('GLB auswählen:')+' '+file.rel);
+        check.onchange=()=>{if(check.checked)optSelected.add(file.rel);else optSelected.delete(file.rel);updateOptSelection();};
+        const details=document.createElement('div');details.className='optimizer-file-info';
+        const title=document.createElement('strong');title.textContent=file.rel.split('/').pop();
+        const path=document.createElement('small');path.textContent=file.rel;
+        const info=document.createElement('small');info.textContent=(file.triangles!=null?fmtNum(file.triangles)+' '+t('Dreiecke'):'—')+' · '+(file.size/1024/1024).toFixed(1)+' MiB';
+        details.append(title,path,info);
+        const result=document.createElement('div');result.className='optimizer-file-result';
+        const status=document.createElement('strong');status.className='optimizer-status'+(job.status==='failed'||job.status==='interrupted'?' is-error':job.status==='done'?' is-done':'');
+        status.textContent=t(!file.valid?'Ungültige GLB':job.status|| (file.optimized?'Bereits optimiert':'Bereit'));
+        const caption=document.createElement('small');caption.textContent=job.stage && job.status==='running'?t(job.stage):
+          job.report?.triangles_after!=null ? fmtNum(job.report.triangles_before)+' → '+fmtNum(job.report.triangles_after)+' '+t('Dreiecke') :
+          job.output||job.error||'';
+        const runtime=document.createElement('small');runtime.className='mono-time';
+        const active=job.status==='running'&&running;
+        runtime.textContent=job.started_at ? formatElapsed(job.active_seconds||(Math.max(0,(active?Date.now()/1000:job.finished_at||Date.now()/1000)-job.started_at))) : '—';
+        result.append(status,caption,runtime);
+        row.append(check,details,result);container.append(row);
+      }
+      updateOptSelection();renderOptTimers();
+    }catch(e){notify(e.message,true);$('optRunStatus').textContent=t('Fehler');}
+    finally{optBusy=false;}
+  }
+  function updateOptSelection(){$('optSelectedCount').textContent=optSelected.size+' '+t('ausgewählt');}
+  function renderOptTimers(){
+    const now=Date.now()/1000;
+    const start=Number(optRun.started_at||0),end=Number(optRun.finished_at||0);
+    $('optElapsed').textContent=start?formatElapsed(Math.max(0,(end|| (optRun.running?now:optRun.server_time||start))-start)):'—';
+    const rel=optRun.current||'';const job=optJobs[rel]||{};
+    $('optCurrent').textContent=rel?rel.split('/').pop():'—';
+    $('optCurrentElapsed').textContent=job.started_at?formatElapsed(Math.max(0,now-job.started_at)):'—';
+  }
+  $('optRefresh').onclick=()=>loadOptimizer();
+  $('optSelectMissing').onclick=()=>{
+    if(optRun.running)return;
+    optSelected=new Set(optFiles.filter(f=>f.valid&&!f.optimized&&!['running','interrupted'].includes(optJobs[f.rel]?.status)).map(f=>f.rel));
+    loadOptimizer();
+  };
+  $('optClear').onclick=()=>{if(!optRun.running){optSelected.clear();loadOptimizer();}};
+  $('optDetect').onclick=async()=>{
+    try{
+      const info=await request('/api/optimizer/blender',{path:$('optBlenderPath').value.trim()});
+      $('optBlenderPath').value=info.path;
+      $('optBlenderVersion').textContent=info.version;
+      notify(t('Blender erkannt:')+' '+info.version);
+    }catch(e){notify(e.message,true);$('optBlenderVersion').textContent=t('Nicht erreichbar');}
+  };
+  $('optStart').onclick=async()=>{
+    if(!optSelected.size){notify(t('Bitte mindestens eine GLB wählen.'),true);return;}
+    const opts={mode:$('optMode').value,target_triangles:Number($('optTarget').value),
+      texture_size:Number($('optTexture').value),bake_color:true,bake_normal:$('optBakeNormal').checked,
+      weld_distance:$('optWeld').checked?0.00001:0,max_seconds:Number($('optTimeout').value),
+      replace_existing:$('optReplace').checked};
+    const rels=[...optSelected];
+    const old=rels.some(rel=>['failed','interrupted','running'].includes(optJobs[rel]?.status));
+    const confirmation=await confirmDialog(t('Blender Optimizer starten?'),
+      t('Nur ausgewählte High-Poly-GLBs werden optimiert. Die Originale bleiben unverändert. Bei Quad-Retopologie müssen die Texturen nachher geprüft werden.')+
+      (old?' '+t('Unterbrochene Jobs: bitte vorher sicherstellen, dass kein alter Blender-Prozess mehr läuft.'):'')+
+      (opts.replace_existing?' '+t('Vorhandene optimierte GLBs werden mit Backup ersetzt.'):''),[],t('Optimierung starten'));
+    if(!confirmation)return;
+    try{await request('/api/optimizer/start',{rels,options:opts,confirm_retry:old});
+      notify(t('Blender-Optimierung gestartet.'));await loadOptimizer();}
+    catch(e){notify(e.message,true);}
+  };
+  $('optPause').onclick=async()=>{
+    try{await request('/api/optimizer/pause',{});notify(t('Pause nach aktuellem GLB angefordert.'));await loadOptimizer();}
+    catch(e){notify(e.message,true);}
+  };
+  setInterval(()=>{if(page==='optimizer'&&!optBusy)loadOptimizer();},3500);
+  setInterval(()=>{if(page==='optimizer')renderOptTimers();},1000);
+
   loadState();
   setInterval(loadState, 2600);
   setInterval(renderTimers, 1000);
+  setInterval(renderSceneTimes, 1000);
 })();

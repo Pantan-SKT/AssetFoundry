@@ -26,6 +26,8 @@ from .thumbnails import ThumbnailService
 from .scene_assets import SceneProject
 from .scene_pipeline import SceneRunner
 from .scene_vision import suggest as scene_suggest, list_local_models
+from .optimizer import (BlenderOptimizerRunner, OptimizerOptions, OptimizerStore,
+                        scan_high_glbs, find_blender, blender_version)
 
 BASE = Path(__file__).resolve().parent.parent
 ERROR_STATES = {'fehler', 'ungültige GLB', 'gesperrt', 'unklar', 'bild-geändert', 'ausgabe-fehler', 'zeitlimit'}
@@ -45,6 +47,7 @@ class DashboardController:
         self.store = None
         self.runner: BatchRunner | None = None
         self.scene_runner: SceneRunner | None = None
+        self.optimizer_runner: BlenderOptimizerRunner | None = None
         self.scene_worker_error = ''
         self.scene_error_id = ''
         self.scanning = False
@@ -130,12 +133,16 @@ class DashboardController:
     def running(self) -> bool:
         return bool(self.runner and self.runner.running)
 
+    @property
+    def optimizer_running(self) -> bool:
+        return bool(self.optimizer_runner and self.optimizer_runner.running)
+
     def start_scan(self, root: str):
         path = Path(root).expanduser().resolve(strict=True)
         if not path.is_dir():
             raise ValueError('Der ausgewählte Asset-Ordner existiert nicht.')
         with self.lock:
-            if self.running or self.scene_running:
+            if self.running or self.scene_running or self.optimizer_running:
                 raise RuntimeError('Während einer Verarbeitung kann der Ordner nicht gewechselt werden.')
             if self.scanning:
                 raise RuntimeError('Der Scanner läuft bereits.')
@@ -271,7 +278,7 @@ class DashboardController:
             current_active = (self._job_active_seconds(current_job, now, active)
                               if current_job else 0.0)
             return {'version': __version__, 'settings': asdict(self.settings), 'scanning': self.scanning,
-                    'running': active, 'scene_running': self.scene_running, 'connection': self.connection,
+                    'running': active, 'scene_running': self.scene_running, 'optimizer_running': self.optimizer_running, 'connection': self.connection,
                     'batch': {'started_at': self.batch_started_at, 'ended_at': self.batch_finished_at,
                               'heartbeat_at': self.batch_heartbeat_at, 'elapsed_seconds': int(elapsed),
                               'outcome': ('running' if active else self.batch_outcome),
@@ -446,7 +453,7 @@ class DashboardController:
     def start_batch(self, replace=False):
         if not isinstance(replace, bool): raise ValueError('Ungültiger Überschreibmodus.')
         with self.lock:
-            if self.running or self.scanning or self.scene_running:
+            if self.running or self.scanning or self.scene_running or self.optimizer_running:
                 raise RuntimeError('Eine Verarbeitung oder ein Scan läuft bereits.')
             if not self.settings.root or not self.asset_index:
                 raise ValueError('Bitte zuerst einen Ordner mit PNG-Dateien scannen.')
@@ -577,7 +584,7 @@ class DashboardController:
             error = self.scene_worker_error if scene_id and scene_id == self.scene_error_id else ''
             return {'scenes': scenes, 'scene': detail, 'running': self.scene_running,
                     'active_scene': self.scene_runner.scene_id if self.scene_running else '',
-                    'worker_error': error}
+                    'worker_error': error, 'server_time': time.time()}
 
     def scene_image(self, scene_id, slug=''):
         project = self._scene_project()
@@ -597,9 +604,21 @@ class DashboardController:
             validate_png(path)
         return path.read_bytes(), 'image/png'
 
+    def scene_thumbnail(self, scene_id, slug):
+        """Small cached transparent PNG only for a finished scene-owned asset."""
+        project = self._scene_project()
+        manifest = project.load(scene_id)
+        matches = [item for item in manifest['items']
+                   if item.get('slug') == slug and item.get('status') == 'done'
+                   and item.get('category') != 'Characters']
+        if len(matches) != 1:
+            raise FileNotFoundError('Szenen-Thumbnail nicht vorhanden.')
+        path = project.dest(manifest, matches[0])
+        return self.thumbnails.get(path)
+
     def scene_prepare(self, data):
         with self.lock:
-            if self.running or self.scene_running or self.scanning:
+            if self.running or self.scene_running or self.scanning or self.optimizer_running:
                 raise RuntimeError('Während eines aktiven Auftrags keine neue Szene vorbereiten.')
             project = self._scene_project()
             scene = project.prepare(data.get('source_path', ''), data.get('name', ''), data.get('items'))
@@ -642,7 +661,7 @@ class DashboardController:
 
     def scene_start(self, scene_id, kontext_path='', background_path=''):
         with self.lock:
-            if self.running or self.scene_running or self.scanning:
+            if self.running or self.scene_running or self.scanning or self.optimizer_running:
                 raise RuntimeError('Andere Verarbeitung oder ein Scan läuft bereits.')
             project = self._scene_project()
             project.load(scene_id)
@@ -689,7 +708,7 @@ class DashboardController:
         if confirmed is not True:
             raise ValueError('Bitte zuerst ComfyUI Queue/History prüfen und Rücksetzung bestätigen.')
         with self.lock:
-            if self.scene_running or self.running:
+            if self.scene_running or self.running or self.optimizer_running:
                 raise RuntimeError('Erst laufende Aufträge beenden.')
             project = self._scene_project()
             runner = self.scene_runner if self.scene_runner and self.scene_runner.project.root == project.root else None
@@ -705,6 +724,64 @@ class DashboardController:
             self.log('2D-Asset manuell zurückgesetzt: ' + item_slug)
             return {'scene': scene}
 
+    def optimizer_status(self):
+        with self.lock:
+            project = self._scene_project()
+            active = self.optimizer_runner
+            if active and active.root == project.root:
+                status = active.status()
+            else:
+                data = OptimizerStore(project.root).read()
+                run = dict(data.get('run', {}))
+                for row in data.get('jobs', {}).values():
+                    if row.get('status') == 'running':
+                        row['status'] = 'interrupted'  # UI only
+                if run.get('state') == 'running':
+                    run['state'] = 'interrupted'
+                run.update(running=False, current='', server_time=time.time())
+                status = {'run': run, 'jobs': data.get('jobs', {}), 'blender': self.settings.blender_path}
+            status['files'] = scan_high_glbs(project.root)
+            status['blender_path'] = self.settings.blender_path
+            return status
+
+    def optimizer_blender(self, path):
+        if not isinstance(path, str):
+            raise ValueError('Blender-Pfad muss Text sein.')
+        with self.lock:
+            if self.optimizer_running:
+                raise RuntimeError('Blender-Pfad während Optimierung nicht ändern.')
+            executable = find_blender(path)
+            version = blender_version(executable)
+            from dataclasses import replace
+            settings = replace(self.settings, blender_path=executable)
+            save_settings(settings)
+            self.settings = settings
+        self.log('Blender erkannt: ' + version)
+        return {'path': executable, 'version': version}
+
+    def optimizer_start(self, rels, options, confirm_retry=False):
+        if type(confirm_retry) is not bool:
+            raise ValueError('Bestätigung muss Boolean sein.')
+        with self.lock:
+            if self.optimizer_running or self.scene_running or self.running or self.scanning:
+                raise RuntimeError('Ein anderer Batch oder Scan läuft bereits.')
+            project = self._scene_project()
+            opts = OptimizerOptions.parse(options)
+            executable = find_blender(self.settings.blender_path)
+            runner = BlenderOptimizerRunner(project.root, executable, opts,
+                    emit=lambda kind, message: self.log(message, kind))
+            runner.start(rels, confirm_retry=confirm_retry)
+            self.optimizer_runner = runner
+            self.log(f'Blender Optimizer gestartet: {len(rels)} GLBs · {opts.mode}')
+            return {'accepted': True}
+
+    def optimizer_pause(self):
+        with self.lock:
+            if not self.optimizer_running:
+                raise RuntimeError('Kein Blender-Batch aktiv.')
+            self.optimizer_runner.pause()
+            return {'accepted': True}
+
     def diagnostics(self, include_paths=False) -> bytes:
         from .diagnostics import build_diagnostics
         if not isinstance(include_paths, bool):
@@ -715,6 +792,8 @@ class DashboardController:
 
     def close(self):
         self.closed.set()
+        if self.optimizer_running:
+            self.optimizer_runner.pause()
         if self.scene_running:
             self.scene_runner.pause()
         if self.running:

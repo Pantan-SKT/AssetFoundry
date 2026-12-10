@@ -109,3 +109,69 @@
 .scene-error-banner button{flex-shrink:0}
 @media(max-width:1080px){.global-diagnostic span{display:none}.global-diagnostic{padding:10px}.scene-error-banner{flex-wrap:wrap}.scene-error-banner button{margin-left:30px}}
 @media(max-width:740px){.scene-heading-actions{justify-content:flex-start}.scene-error-banner{display:block}.scene-error-banner button{margin-top:12px;margin-left:0}}
+
+/* v1.3.3: persistent 2D scene clocks and directly visible result previews. */
+.scene-timing-strip{display:grid;grid-template-columns:minmax(200px,1fr) minmax(200px,1fr);gap:0;
+  background:linear-gradient(110deg,#1b2b43,#1b243e 60%,#17313a);
+  border:1px solid #354861;border-radius:12px;margin:18px 0;padding:16px 20px}
+.scene-timing-stat{min-width:0;display:flex;flex-direction:column;gap:5px}
+.scene-timing-stat+ .scene-timing-stat{border-left:1px solid #39475f;padding-left:23px;margin-left:16px}
+.scene-timing-stat>span{font-size:11px;font-weight:680;color:#a8bddb}
+.scene-timing-stat>strong{font-size:23px;line-height:1.2;color:#f2f7ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-timing-stat>small{font-size:11px;color:#a1b9ce;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scene-timing-stat #sceneLastName{font-size:15px;margin-top:3px}
+.scene-timing-stat #sceneLastElapsed{font-size:15px;color:#cfe7fc}
+.scene-saved-item{grid-template-columns:96px minmax(155px,1.15fr) minmax(110px,.6fr) minmax(180px,1.4fr);min-height:116px;gap:16px;align-items:center}
+.scene-thumb-frame{width:96px;height:96px;border:1px solid #415574;border-radius:11px;overflow:hidden;flex:none;
+  background-color:#27344c;background-image:repeating-conic-gradient(#ffffff10 0% 25%,#172439 0% 50%);background-size:16px 16px;display:grid;place-items:center}
+.scene-saved-item .scene-thumb-button{border:0;background:transparent;padding:0;width:100%;height:100%;position:relative;display:grid;place-items:center;cursor:zoom-in}
+.scene-thumb-button:focus-visible{outline:3px solid #a0a3ff;outline-offset:-4px}
+.scene-thumb-frame .scene-thumb{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.scene-thumb-frame .scene-thumb[hidden]{display:none}
+.scene-thumb-placeholder{display:grid;place-items:center;color:#829cbd}
+.scene-thumb-placeholder .icon{width:25px;height:25px}
+.scene-thumb-button:has(.scene-thumb:not([hidden])) .scene-thumb-placeholder{display:none}
+.scene-thumb-frame.empty{opacity:.55}
+.scene-item-details,.scene-item-progress,.scene-item-output{min-width:0}
+.scene-item-details strong{font-size:13px}
+.scene-item-progress{display:flex;flex-direction:column;gap:6px}
+.scene-item-progress small{font-size:10px;color:#829ab9}
+.scene-item-progress .scene-item-time{font-size:13px;color:#e9f1ff}
+.scene-item-output{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.scene-item-output .scene-output{max-width:100%;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+@media(max-width:1120px){.scene-saved-item{grid-template-columns:80px minmax(140px,1fr) 112px minmax(140px,1fr);gap:12px}
+  .scene-thumb-frame{width:80px;height:80px}}
+@media(max-width:760px){.scene-timing-strip{grid-template-columns:1fr;gap:14px;padding:14px}
+  .scene-timing-stat+ .scene-timing-stat{border-left:0;border-top:1px solid #39475f;padding:14px 0 0;margin:0}
+  .scene-saved-item{grid-template-columns:76px 1fr;min-height:auto}
+  .scene-thumb-frame{width:76px;height:76px;grid-row:span 2}
+  .scene-item-progress{grid-column:2}
+  .scene-item-output{grid-column:1/-1}
+  .scene-timing-stat>strong{font-size:21px}}
+
+/* v1.4.0: independent 3rd Blender batch runner. */
+.optimizer-layout{display:grid;grid-template-columns:minmax(290px,.75fr) minmax(420px,1.25fr);gap:18px;align-items:start}
+.optimizer-settings,.optimizer-results{padding:23px;min-width:0}
+.optimizer-settings .field{display:flex;flex-direction:column;gap:8px;margin:16px 0;color:#a8b9d5;font-size:11px}
+.optimizer-settings .field input,.optimizer-settings .field select{width:100%;background:#152237;border:1px solid #3d4c69;border-radius:9px;padding:11px;color:#eaf2ff;min-width:0}
+.optimizer-check{display:flex;gap:12px;align-items:flex-start;font-size:12px;line-height:1.5;color:#b9c8df;margin:13px 0;cursor:pointer}
+.optimizer-check input{accent-color:#8986f3;flex-shrink:0;margin-top:3px}
+.optimizer-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:14px 0 18px;color:#92a6c7;font-size:12px}
+.optimizer-toolbar>span{margin-right:auto}
+.optimizer-timing{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:19px}
+.optimizer-timing>div{background:#1a2940;border:1px solid #365170;border-radius:10px;padding:15px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.optimizer-timing small{font-size:10px;color:#9db1d0}.optimizer-timing strong{font-size:19px;color:#eef4ff;overflow-wrap:anywhere}
+.optimizer-timing span{font-size:12px;color:#91d7d2}
+.optimizer-actions{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0}
+.optimizer-files{display:flex;flex-direction:column;gap:9px;max-height:660px;overflow:auto}
+.optimizer-file{display:grid;grid-template-columns:20px minmax(0,1fr) minmax(125px,.65fr);align-items:center;gap:13px;background:#1c2b41;border:1px solid #34445e;border-radius:11px;padding:13px}
+.optimizer-file input{accent-color:#8c8fff}.optimizer-file-info,.optimizer-file-result{min-width:0;display:flex;flex-direction:column;gap:6px}
+.optimizer-file-info strong{color:#eaf0ff;font-size:12px;overflow-wrap:anywhere}
+.optimizer-file-info small,.optimizer-file-result small{color:#95a6c4;font-size:10px;overflow-wrap:anywhere}
+.optimizer-status{font-size:12px;font-weight:700;color:#bbc9e7}.optimizer-status.is-done{color:#74dfc1}.optimizer-status.is-error{color:#ff9bb2}
+@media(max-width:1190px){.optimizer-layout{grid-template-columns:1fr}}@media(max-width:580px){.optimizer-file{grid-template-columns:20px minmax(0,1fr)}.optimizer-file-result{grid-column:2}.optimizer-timing{grid-template-columns:1fr}}
+
+/* v1.4.0: five visible production steps, keeping the scene review responsive. */
+#page-scenes .scene-stepbar{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1080px){#page-scenes .scene-stepbar{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){#page-scenes .scene-stepbar{grid-template-columns:repeat(2,minmax(0,1fr))}}

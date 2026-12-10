@@ -16,6 +16,7 @@ from .comfy import ComfyClient, UncertainSubmission, ComfyError
 from .models import Settings
 from .scene_assets import SceneProject
 from .scene_workflow import SceneWorkflow
+from . import scene_timing
 
 
 class SceneStorageError(RuntimeError):
@@ -82,6 +83,10 @@ class SceneRunner:
 
     def _save(self, data):
         with self.lock:
+            # Checkpoint both timers at each durable transition, not every second.
+            scene_timing.checkpoint(data)
+            for tracked in data.get('items', []):
+                scene_timing.checkpoint(tracked)
             try:
                 self.project.save(data)
             except OSError as exc:
@@ -187,7 +192,12 @@ class SceneRunner:
     def process(self, scene_id):
         self.scene_id = scene_id
         data = self.project.load(scene_id)
-        data['state'] = 'running'; self._save(data)
+        actionable = any(i.get('category') != 'Characters' and i.get('status') in ('pending', 'running')
+                         for i in data['items'])
+        if actionable:
+            scene_timing.begin(data)
+        data['state'] = 'running' if actionable else data.get('state', 'completed')
+        self._save(data)
         for item in data['items']:
             if self.stop.is_set(): break
             if item.get('category') == 'Characters':
@@ -199,24 +209,34 @@ class SceneRunner:
                 continue
             if item['status'] in ('done', 'error', 'uncertain', 'excluded'):
                 continue
+            # Per-item stopwatch covers both ComfyUI stages, download and export.
+            # Restarting a previous interrupted item intentionally drops offline time.
+            scene_timing.begin(item)
+            self._save(data)
+            storage_failed = False
             try:
                 self._one(data, item)
             except SceneStorageError:
-                raise  # Fatal persistence failure: do not save another per-item state.
+                storage_failed = True
+                raise  # Never attempt a second manifest write on storage failure.
             except (UncertainSubmission, TimeoutError) as exc:
                 self.on_issue('2D-Auftrag unklar: ' + item['name'], exc)
                 item['status'] = 'uncertain'; item['error'] = str(exc)[:800]
-                self._save(data)
                 self.notify('2D-Auftrag unklar: ' + item['name'] + ' · ' + str(exc))
             except Exception as exc:
                 self.on_issue('2D-Asset fehlgeschlagen: ' + item['name'], exc)
                 item['status'] = 'error'; item['error'] = str(exc)[:800]
-                self._save(data)
                 self.notify('2D-Fehler: ' + item['name'] + ' · ' + str(exc))
+            finally:
+                if not storage_failed:
+                    scene_timing.finish(item, final=item.get('status') in ('done', 'error', 'uncertain'))
+                    self._save(data)
         statuses = [i['status'] for i in data['items'] if i.get('category') != 'Characters']
-        data['state'] = ('paused' if self.stop.is_set() and 'pending' in statuses else
+        data['state'] = ('paused' if self.stop.is_set() and any(x in ('pending', 'running') for x in statuses) else
                          'completed' if statuses and all(x == 'done' for x in statuses) else
                          'partial' if any(x == 'done' for x in statuses) else 'failed')
+        if actionable:
+            scene_timing.finish(data, final=data['state'] not in ('paused',))
         self._save(data)
         self.notify('Szenenlauf beendet: ' + data['state'])
 

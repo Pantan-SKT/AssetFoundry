@@ -31,9 +31,12 @@ class Settings:
     poll_seconds: float = 3.0
     backup_on_replace: bool = True
     ollama_model: str = ''  # User-selected local vision model; no cloud fallback.
+    blender_path: str = ''  # Exact local executable, no shell execution.
 
     def validate(self):
         import re
+        if not isinstance(self.blender_path, str) or len(self.blender_path) > 1024:
+            raise ValueError('Ungültiger Blender-Pfad.')
         if not isinstance(self.ollama_model, str) or (self.ollama_model and not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,100}', self.ollama_model)):
             raise ValueError('Ungültiger Name für das lokale Ollama-Modell.')
         if self.language not in ('de', 'en'):

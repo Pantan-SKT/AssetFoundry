@@ -106,9 +106,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                                              q.get('page', ['0'])[0], q.get('size', ['100'])[0]))
             if p == '/api/ollama/models':
                 return self._send({'ok': True, **c.ollama_models()})
+            if p == '/api/scene/thumbnail':
+                body, mime = c.scene_thumbnail(q.get('id', [''])[0], q.get('slug', [''])[0])
+                return self._send(body, mime)
             if p == '/api/scene/image':
                 body, mime = c.scene_image(q.get('id', [''])[0], q.get('slug', [''])[0])
                 return self._send(body, mime)
+            if p == '/api/optimizer/state':
+                return self._send({'ok': True, **c.optimizer_status()})
             if p == '/api/scene/state':
                 return self._send({'ok': True, **c.scene_status(q.get('id', [''])[0])})
             if p == '/api/workflow':
@@ -179,6 +184,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = c.test_connection()
             elif p == '/api/ollama/model':
                 result = c.set_ollama_model(data.get('model'))
+            elif p == '/api/optimizer/blender':
+                result = c.optimizer_blender(data.get('path', ''))
+            elif p == '/api/optimizer/start':
+                result = c.optimizer_start(data.get('rels'), data.get('options', {}), data.get('confirm_retry', False))
+            elif p == '/api/optimizer/pause':
+                result = c.optimizer_pause()
             elif p == '/api/scene/suggest':
                 result = c.scene_suggest(data)
             elif p == '/api/scene/prepare':
@@ -201,7 +212,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = c.diagnostics(include_paths=data.get('include_paths', False))
                 return self._send(body, 'application/zip', download='AssetFoundry-Diagnose-' + time.strftime('%Y%m%d-%H%M%S') + '.zip')
             elif p == '/api/quit':
-                if c.running or c.scene_running:
+                if c.running or c.scene_running or c.optimizer_running:
                     raise RuntimeError('Laufende Verarbeitung: zuerst pausieren und abschliessen lassen.')
                 c.close()
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

@@ -1,6 +1,23 @@
-# 3D Asset Generator Batch 1.3.2
+# 3D Asset Generator Batch 1.4.0
+
+## Neu in v1.4.0 – Blender Mesh Optimizer (Runner 03)
+
+Eigene Oberfläche **Blender Optimizer**: bestehende High-Poly-GLBs scannen, Modell/Polygonziel auswählen und Blender per Hintergrundprozess starten. **Decimate** bewahrt vorhandene UVs/Materialien soweit möglich; der experimentelle **QuadriFlow**-Modus bietet neue UVs, Farb- und optionales Normal-Baking. Resultate landen in `optimized/<Name>-lod0.glb`, originale GLBs werden nie überschrieben. Eigene persistierte Jobs, Pausen nach Auftrag, Laufzeit, Diagnose-Dump, bestehende DE/EN-Oberfläche.
+
+**113 Offline-Tests bestanden.** Echte QuadriFlow-/Bake-Ausführung unter Blender auf Windows ist noch nicht bestätigt. Vor dem produktiven Batch zunächst das Steampunk-Haus einzeln testen. [Technischer Updateplan](docs/UPDATEPLAN_1_4_0.md).
+
 
 **Deutsch | [English README](README_EN.md)** · **AssetFoundry** (interner Projekt-/Paketname) · Eigenständige, modulare Windows-Anwendung mit modernem, lokalem Desktop-Dashboard für **PNG → GLB** über **ComfyUI**.
+
+## Neu in 1.3.3 – Szenen-Laufzeiten und direkte PNG-Bildvorschau
+
+Unter **Szenen → 2D Assets → Vorbereitete Szenen und 2D-Produktion** werden die bereits erzeugten transparenten PNGs jetzt **direkt als Thumbnails** angezeigt. Die frühere Vorschau-Schaltfläche entfällt; für eine grosse Ansicht einfach auf das Bild klicken. Die Anzeige verwendet ausschliesslich die lokale token-geschützte Thumbnail-API (keine Cloud).
+
+Zusätzlich zeigt der neue Zeitbereich die **aktive Gesamtdauer der 2D-Produktion**, das **aktuelle bzw. zuletzt verarbeitete Asset** und **dessen Bearbeitungszeit**. Laufende Zeiten aktualisieren sich sekündlich, fertige Werte werden persistent im Szenenmanifest gespeichert. Pausen werden nicht mitgezählt. Die genaue Zeit früherer v1.3.2-Läufe wurde noch nicht gespeichert und erscheint daher als **`—`**. Bereits vorhandene PNGs werden hingegen sofort als Bild angezeigt.
+
+**101 Python-Offline-Tests bestanden.** Eine simulierte Browserprüfung bestätigt vier sichtbare Miniaturen, die Zeitanzeige und die Klick-Vergrösserung. Der nächste echte Windows-/GPU-Lauf dient der Praxisbestätigung. [Vollständiger technischer Plan](docs/UPDATEPLAN_1_3_3.md).
+
+---
 
 ## Neu in 1.3.2 – Windows-Szenenstatus & Diagnose
 

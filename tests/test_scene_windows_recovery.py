@@ -89,7 +89,7 @@ class WindowsRecoveryTests(TestCase):
             calls=[]
             def flaky_save(data):
                 calls.append(data['state'])
-                if len(calls)==4: raise PermissionError(errno.EACCES,'manifest locked')
+                if client.submits == 1: raise PermissionError(errno.EACCES,'manifest locked')
                 true_save(data)
             with mock.patch.object(runner.project,'save', side_effect=flaky_save):
                 with self.assertRaises(SceneStorageError): runner.process(manifest['id'])

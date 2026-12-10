@@ -111,9 +111,9 @@ class FeatureTests(unittest.TestCase):
         zip_bytes=c.diagnostics()
         self.assertLess(len(zip_bytes),3*1024*1024)
         with ZipFile(BytesIO(zip_bytes)) as z:
-            self.assertEqual(set(z.namelist()),{'diagnose.json','jobs.json','scenes.json','recent_events.json','activity.log','errors.log','LIESMICH.txt'})
+            self.assertEqual(set(z.namelist()),{'diagnose.json','jobs.json','scenes.json','optimizer.json','recent_events.json','activity.log','errors.log','LIESMICH.txt'})
             metadata=json.loads(z.read('diagnose.json'))
-            self.assertEqual(metadata['version'],'1.3.2')
+            self.assertEqual(metadata['version'],'1.4.0')
             self.assertEqual(metadata['privacy'],'absolute_pfade_verdeckt')
             self.assertIn('ComfyUI node error',z.read('jobs.json').decode())
             for name in z.namelist():

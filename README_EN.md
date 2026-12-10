@@ -1,6 +1,21 @@
-# 3D Asset Generator Batch 1.3.2
+# 3D Asset Generator Batch 1.4.0
+
+## New in v1.4.0 – Blender Mesh Optimizer (Runner 03)
+
+Independent third batch pipeline with local Blender background processing, high-poly GLB scanner, safe non-destructive output (`optimized/<name>-lod0.glb`), default decimation preserving UVs/materials and optional experimental QuadriFlow + color/normal baking. Includes persistent status, elapsed times, pause-after-current, diagnostics and DE/EN UI.
+
+**113 offline tests passed.** Real Blender/Windows QuadriFlow and texture baking still require a hands-on run. [Technical implementation plan (German)](docs/UPDATEPLAN_1_4_0.md).
+
 
 **Language: [Deutsch](README.md) | English**
+
+## New in v1.3.3 – persisted scene timers and direct PNG thumbnails
+
+The **Scenes → 2D Assets** production view now displays each finished transparent PNG **inline**, with a larger preview on click. Thumbnails are generated using the existing authenticated, local PNG preview service, with no cloud dependency. A new time panel shows total active scene-processing time, the current/last item, and individual item durations. Timers update every second while running and remain visible after completion and restart. Pauses are excluded from active time. Older v1.3.2 scene manifests did not record durations, so historical time appears as **`—`**; their PNG previews still work immediately.
+
+**101/101 offline Python tests passed**, plus JavaScript syntax and a simulated browser preview test. Real Windows/ComfyUI/GPU processing still requires a local check. [Detailed technical plan (German)](docs/UPDATEPLAN_1_3_3.md).
+
+---
 
 ## New in v1.3.2 – Windows scene manifest reliability & global diagnostics
 

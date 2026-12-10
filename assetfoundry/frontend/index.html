@@ -39,6 +39,7 @@
       <button type="button" class="nav-item active" data-page="dashboard"><svg class="icon"><use href="#i-grid"/></svg>Dashboard</button>
       <button type="button" class="nav-item" data-page="scenes"><svg class="icon"><use href="#i-image"/></svg>Szenen → 2D Assets</button>
       <button type="button" class="nav-item" data-page="assets"><svg class="icon"><use href="#i-box"/></svg>Asset-Bibliothek <span id="navAssetCount" class="nav-count">0</span></button>
+      <button type="button" class="nav-item" data-page="optimizer"><svg class="icon"><use href="#i-gauge"/></svg>Blender Optimizer</button>
       <button type="button" class="nav-item" data-page="workflow"><svg class="icon"><use href="#i-workflow"/></svg>Workflow</button>
       <button type="button" class="nav-item" data-page="system"><svg class="icon"><use href="#i-sliders"/></svg>System & Leistung</button>
       <button type="button" class="nav-item" data-page="logs"><svg class="icon"><use href="#i-terminal"/></svg>Aktivitätsprotokoll</button>
@@ -68,7 +69,7 @@
 
     <section class="view" id="page-scenes">
       <div class="page-heading"><div><div class="overline">SCENE STUDIO / 2D PREPARATION</div><h1>Szene in Assets zerlegen</h1><p>Objekte lokal erkennen, prüfen und als freigestellte PNGs für die bestehende 3D-Pipeline erzeugen.</p></div><div class="scene-heading-actions"><button type="button" class="outline-btn" data-command="diagnostics"><svg class="icon"><use href="#i-terminal"/></svg>Fehler- &amp; Diagnose-Dump</button><span class="chip neutral" id="sceneRunStatus">Bereit</span></div></div>
-      <div class="scene-stepbar"><span><strong>01</strong> Szene wählen</span><span><strong>02</strong> Vision-Vorschläge prüfen</span><span><strong>03</strong> FLUX + BiRefNet</span><span><strong>04</strong> PNG → GLB</span></div>
+      <div class="scene-stepbar"><span><strong>01</strong> Szene wählen</span><span><strong>02</strong> Vision-Vorschläge prüfen</span><span><strong>03</strong> FLUX + BiRefNet</span><span><strong>04</strong> PNG → GLB</span><span><strong>05</strong> Blender Optimizer</span></div>
       <div id="sceneErrorBanner" class="scene-error-banner" role="alert" hidden><svg class="icon"><use href="#i-alert"/></svg><div><strong>Fehler in der Szenenproduktion</strong><p id="sceneErrorText"></p><small>Der Auftrag wird nicht automatisch neu eingereicht. Bitte vor einem Neustart ComfyUI prüfen.</small></div><button type="button" class="outline-btn" data-command="diagnostics">Diagnose-ZIP erstellen</button></div>
       <div class="scene-grid">
         <div class="panel scene-config">
@@ -97,10 +98,43 @@
       <div class="panel scene-process">
         <div class="panel-heading"><div><h3>Vorbereitete Szenen und 2D-Produktion</h3><p>Generierte PNGs: Assets/&lt;Szene&gt;/&lt;Kategorie&gt;/ · Originale: .assetfoundry/scenes/</p></div><button id="sceneRefresh" type="button" class="outline-btn">Aktualisieren</button></div>
         <div class="scene-actions scene-project-actions"><label class="field"><span>Szene auswählen</span><select id="sceneSaved" class="styled-select"><option value="">Keine gespeicherte Szene</option></select></label><button type="button" id="sceneShowSource" class="outline-btn">Szenenbild anzeigen</button><button type="button" id="sceneStart" class="accent-btn">2D-Erzeugung starten</button><button type="button" id="scenePause" class="outline-btn">Nach aktuellem Asset pausieren</button></div>
+        <div class="scene-timing-strip" aria-live="off">
+          <div class="scene-timing-stat"><span>2D-Bearbeitungszeit gesamt</span><strong id="sceneElapsed" class="mono-time">—</strong><small id="sceneTimingHint">Aktive Verarbeitungszeit, ohne Pausen</small></div>
+          <div class="scene-timing-stat"><span>Aktuelles / letztes Asset</span><strong id="sceneLastName">—</strong><small id="sceneLastElapsed" class="mono-time">—</small></div>
+        </div>
         <div class="scene-progress"><div class="mini-progress-head"><span id="sceneProgressLabel">Noch keine Szene</span><strong id="sceneProgressNumber">0 / 0</strong></div><div class="progress-track"><div id="sceneProgressBar" class="progress-fill" style="width:0%"></div></div></div>
         <div id="sceneSavedItems" class="scene-saved-items"></div>
         <p class="hint-text">Ein unklarer ComfyUI-Auftrag wird niemals automatisch erneut gestartet. Vor dem manuellen Zurücksetzen die Queue/History prüfen.</p>
         <div id="sceneImagePreview" class="scene-image-preview" hidden><div class="scene-image-box"><img id="scenePreviewImg" alt="Vorschau 2D-Asset" /></div><div><strong id="scenePreviewTitle">PNG</strong><p id="scenePreviewPath"></p><button id="sceneClosePreview" type="button" class="small-outline">Vorschau schliessen</button></div></div>
+      </div>
+    </section>
+
+
+    <section class="view" id="page-optimizer">
+      <div class="page-heading"><div><div class="overline">3D PRODUCTION / RUNNER 03</div><h1>Blender Mesh Optimizer</h1><p>High-Poly-GLBs unabhängig von ComfyUI reparieren, optimieren und als separate GLB speichern.</p></div><button id="optStart" class="primary-btn" type="button">Optimizer-Batch starten</button></div>
+      <div class="scene-stepbar"><span><strong>01</strong> Blender verbinden</span><span><strong>02</strong> GLBs auswählen</span><span><strong>03</strong> Reparatur + Retopologie</span><span><strong>04</strong> QC + GLB-Export</span></div>
+      <div class="optimizer-layout">
+        <div class="panel optimizer-settings">
+          <div class="panel-heading"><div><h3>Blender &amp; Optimierungsprofil</h3><p>Blender läuft lokal und unsichtbar im Hintergrund. Keine Cloud.</p></div></div>
+          <label class="field"><span>Blender.exe – Installationspfad (leer = automatisch suchen)</span><input id="optBlenderPath" type="text" spellcheck="false" placeholder="C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" /></label>
+          <div class="scene-actions"><button type="button" class="outline-btn" id="optDetect">Blender prüfen &amp; speichern</button><span class="chip neutral" id="optBlenderVersion">Nicht geprüft</span></div>
+          <label class="field"><span>Optimierungsverfahren</span><select id="optMode" class="styled-select"><option value="decimate">Detailerhaltende Reduktion (Standard)</option><option value="quads">Quad-Retopologie + Texture-Baking (experimentell)</option></select></label>
+          <label class="field"><span>Ziel-Dreiecke (LOD0)</span><input id="optTarget" type="number" min="1000" max="2000000" step="1000" value="40000" /></label>
+          <label class="field"><span>Texturauflösung beim Quad-Baking</span><select id="optTexture" class="styled-select"><option value="1024">1024 × 1024</option><option value="2048" selected>2048 × 2048</option><option value="4096">4096 × 4096</option><option value="512">512 × 512</option></select></label>
+          <label class="optimizer-check"><input type="checkbox" id="optBakeNormal" checked/> <span>Bei Quad-Modus Normal Map backen</span></label>
+          <label class="optimizer-check"><input type="checkbox" id="optWeld" /> <span>Nahe Vertices vorsichtig verschweissen (optional, UV-Risiko)</span></label>
+          <label class="optimizer-check"><input type="checkbox" id="optReplace"/> <span>Vorhandene Optimierungen mit Backup ersetzen</span></label>
+          <label class="field"><span>Zeitlimit pro GLB (Sekunden)</span><input id="optTimeout" type="number" value="3600" min="60" max="14400" step="60" /></label>
+          <p class="hint-text">Decimate behält vorhandene UVs und Texturen. QuadriFlow erstellt eine neue Topologie und bäckt Farb-/Normal-Maps; Ergebnis bitte optisch prüfen. Characters sind ausgeschlossen.</p>
+        </div>
+        <div class="panel optimizer-results">
+          <div class="panel-heading"><div><h3>High-Poly-Bibliothek <span class="muted-number" id="optCount">0</span></h3><p>Originale bleiben unverändert. Ausgabe neben der GLB unter <strong>optimized/</strong>.</p></div><button id="optRefresh" type="button" class="outline-btn">Aktualisieren</button></div>
+          <div class="optimizer-toolbar"><span id="optSelectedCount">0 ausgewählt</span><button id="optSelectMissing" class="small-outline" type="button">Fehlende wählen</button><button id="optClear" class="small-outline small-clear" type="button">Alle abwählen</button></div>
+          <div class="optimizer-timing"><div><small>Gesamter Batch</small><strong id="optElapsed" class="mono-time">—</strong></div><div><small>Aktuelles Modell</small><strong id="optCurrent">—</strong><span id="optCurrentElapsed" class="mono-time">—</span></div></div>
+          <div class="mini-progress-head"><span id="optRunStatus">Bereit</span><strong id="optProgress">0 / 0</strong></div><div class="progress-rail"><div id="optProgressBar" class="progress-fill" style="width:0%"></div></div>
+          <div class="optimizer-actions"><button id="optPause" type="button" class="outline-btn" disabled>Nach aktuellem GLB pausieren</button><button type="button" class="outline-btn btn-diagnostic" data-command="diagnostics">Fehler- &amp; Diagnose-Dump</button></div>
+          <div id="optRows" class="optimizer-files" aria-live="polite"><p class="hint-text">Projektordner wählen und High-Poly-GLBs einlesen.</p></div>
+        </div>
       </div>
     </section>
 

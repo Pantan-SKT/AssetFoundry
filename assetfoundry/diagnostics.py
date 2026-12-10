@@ -21,6 +21,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from . import __version__
 from .models import settings_file
 from .scene_assets import SceneProject
+from .optimizer import OptimizerStore
 from .run_progress import tally
 
 # Diagnostic archives must not grow with asset count. This limit is large
@@ -129,15 +130,17 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         scene_running = controller.scene_running
         scene_id = (controller.scene_runner.scene_id if controller.scene_runner else '')
         scene_error = controller.scene_worker_error
+        optimizer_running = controller.optimizer_running
     # The output is deliberately a snapshot: archive creation never mutates job state.
-    config = {k: v for k, v in settings.items() if k not in ('root', 'workflow_path')}
+    config = {k: v for k, v in settings.items() if k not in ('root', 'workflow_path', 'blender_path')}
+    config['blender_path'] = settings.get('blender_path', '') if include_paths else (Path(settings.get('blender_path', '')).name if settings.get('blender_path') else '')
     if include_paths:
         config['root'] = root
         config['workflow_path'] = workflow
     else:
         config['root'] = '<ASSET-ORDNER>' if root else ''
         config['workflow_path'] = Path(workflow).name if workflow else ''
-    paths = [root, workflow, str(Path.home()), os.environ.get('USERPROFILE', ''), str(settings_file().parent)]
+    paths = [root, workflow, settings.get('blender_path', ''), str(Path.home()), os.environ.get('USERPROFILE', ''), str(settings_file().parent)]
     if root:
         paths.append(str(Path(root).resolve()))
     metadata = {
@@ -154,6 +157,21 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         'jobs_in_archive': len(job_items),
     }
     scene_data = _scene_snapshot(root)
+    optimizer_data = {'jobs': {}, 'run': {}, 'read_error': '', 'recent_blender_logs': {}}
+    if root and Path(root).is_dir():
+        try:
+            saved = OptimizerStore(Path(root)).read()
+            logs_dir = OptimizerStore(Path(root)).internal / 'logs'
+            tails = {}
+            if logs_dir.is_dir():
+                logs = sorted((p for p in logs_dir.glob('*.log') if not p.is_symlink()),
+                              key=lambda p: p.stat().st_mtime, reverse=True)[:4]
+                tails = {p.name: _tail(p, 14000) for p in logs}
+            optimizer_data = {'jobs': dict(list(saved.get('jobs', {}).items())[-1000:]),
+                              'run': saved.get('run', {}), 'read_error': '', 'recent_blender_logs': tails}
+        except (ValueError, OSError) as exc:
+            optimizer_data['read_error'] = str(exc)[:350]
+    metadata['optimizer_running'] = optimizer_running
     jobs = []
     for rel, job in job_items:
         jobs.append({'asset': rel, 'state': job.status, 'message': job.message,
@@ -169,6 +187,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         'diagnose.json': json.dumps(_sanitize_data(metadata, paths, include_paths), indent=2, ensure_ascii=False),
         'jobs.json': json.dumps(_sanitize_data(jobs, paths, include_paths), indent=2, ensure_ascii=False),
         'scenes.json': json.dumps(_sanitize_data(scene_data, paths, include_paths), indent=2, ensure_ascii=False),
+        'optimizer.json': json.dumps(_sanitize_data(optimizer_data, paths, include_paths), indent=2, ensure_ascii=False),
         'recent_events.json': recent_json,
         'activity.log': activity,
         'errors.log': errors,
@@ -176,7 +195,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
             'AssetFoundry Diagnose-Dump\n'
             '------------------------\n'
             'Enthaelt: Umgebung, Systemlast, Einstellungen, Batch-Zeiten, Jobstatus,\n'
-            'Szenen-/Assetstatus, ComfyUI-Prompt-IDs, Python-Fehler und lokale Logs.\n'
+            'Szenen-/Assetstatus, ComfyUI-Prompt-IDs, Blender-Jobstatus, Python-Fehler und Logs.\n'
             'Enthaelt NICHT: PNG, GLB, API-Workflow-JSON, Auth-Token oder API-Schluessel.\n'
             'Es koennen dennoch Dateinamen und Text aus Fehlermeldungen enthalten sein.\n'
             'Bitte den Inhalt vor dem Weitergeben pruefen.\n'
