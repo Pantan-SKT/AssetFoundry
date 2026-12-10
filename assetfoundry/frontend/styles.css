@@ -64,3 +64,48 @@
 
 /* Batch results remain explicit even after a restart or a skipped asset. */
 .batch-breakdown{font-size:11px;color:#9daec9;line-height:1.7;margin-top:4px;margin-bottom:5px;overflow-wrap:anywhere}
+
+/* 1.3.0: independently operable scene-to-2D preparation studio. */
+.scene-stepbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:19px}
+.scene-stepbar span{border:1px solid #37465e;background:#1f2b42;padding:12px 13px;border-radius:10px;color:#bdcae0;font-size:11px}
+.scene-stepbar strong{color:#7fdbcb;margin-right:8px}
+.scene-grid{display:grid;grid-template-columns:minmax(280px,.95fr) minmax(310px,1.05fr);gap:18px;align-items:start;margin-bottom:19px}
+.scene-config,.scene-review,.scene-process{padding:23px;min-width:0}
+.scene-config .field{margin:13px 0}.scene-config .input-row{margin-bottom:10px}.scene-config .input-row input{min-width:80px;flex:1}
+.scene-root{background:#202f47;border:1px solid #354d6a;border-radius:11px;padding:13px;display:flex;flex-direction:column;gap:7px;margin:8px 0 20px;overflow-wrap:anywhere}
+.scene-root span,.scene-root strong{font-size:11px}.scene-root span{color:#91a6ca}.scene-root strong{color:#ebf3ff}
+.scene-root button{align-self:flex-start}.scene-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:13px 0}
+.scene-actions .field{margin:0;min-width:215px;flex:1}.scene-actions .field select{min-width:170px;width:100%}
+.scene-draft-list{display:flex;flex-direction:column;gap:11px;max-height:700px;overflow:auto;min-height:124px;padding:3px}
+.scene-draft-item{background:#1c2a41;border:1px solid #354963;border-radius:11px;padding:13px}
+.scene-draft-top{display:grid;grid-template-columns:minmax(130px,1fr) minmax(105px,145px) auto;gap:9px;align-items:end}
+.scene-draft-item label{display:flex;flex-direction:column;gap:6px;color:#9fb2cf;font-size:11px;font-weight:600}
+.scene-draft-item input,.scene-draft-item select,.scene-draft-item textarea{width:100%;background:#152237;border:1px solid #3b5173;border-radius:8px;padding:9px;color:#f2f6ff;font-size:12px}
+.scene-draft-item textarea{resize:vertical;min-height:57px;line-height:1.45;margin-top:6px}
+.scene-draft-item button{border:1px solid #735470;border-radius:8px;background:#382638;color:#ffc2d4;padding:9px}
+.scene-footer{justify-content:space-between;padding-top:13px;border-top:1px solid #36435d}
+.scene-project-actions{margin:18px 0;align-items:end}.scene-process .panel-heading{flex-wrap:wrap}
+.scene-saved-items{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.scene-saved-item{display:grid;grid-template-columns: minmax(120px,1.2fr) 110px minmax(150px,1.5fr) auto;gap:10px;align-items:center;background:#1b2a41;border:1px solid #324662;border-radius:10px;padding:11px 13px;font-size:12px}
+.scene-saved-item strong{color:#ebf0ff;overflow-wrap:anywhere}.scene-saved-item small{color:#94a8ca;display:block;margin-top:4px}
+.scene-saved-item .scene-state{color:#9fd4e3}.scene-saved-item .scene-state.failed{color:#ff9fb3}.scene-saved-item .scene-state.done{color:#67dbb2}
+.scene-saved-item .scene-output{font-size:11px;color:#a1b6d3;overflow-wrap:anywhere}
+.scene-saved-item button{padding:7px 10px}
+.scene-progress{margin:15px 0}.scene-progress .progress-track{height:9px;border-radius:30px;overflow:hidden;background:#253551}
+.scene-progress .progress-fill{height:100%;background:linear-gradient(90deg,#659dea,#67d4c5);transition:width .25s}
+.scene-image-preview{margin-top:16px;padding:14px;display:flex;align-items:center;gap:22px;border:1px solid #3c5676;border-radius:12px;background:#202f47}
+.scene-image-preview[hidden]{display:none}.scene-image-box{width:220px;height:220px;flex-shrink:0;border-radius:12px;overflow:hidden;display:grid;place-items:center;background:repeating-conic-gradient(#35445c 0% 25%,#26334a 0% 50%) 50% / 18px 18px}
+.scene-image-box img{max-width:100%;max-height:100%;object-fit:contain}.scene-image-preview p{color:#9cb0cc;overflow-wrap:anywhere}
+@media(max-width:1120px){.scene-grid{grid-template-columns:1fr}.scene-saved-item{grid-template-columns: minmax(100px,1fr) 110px minmax(100px,1fr) auto}}
+@media(max-width:760px){.scene-stepbar{grid-template-columns:repeat(2,minmax(0,1fr))}.scene-draft-top{grid-template-columns:1fr}.scene-saved-item{grid-template-columns:1fr 1fr}.scene-saved-item .scene-output{grid-column:1/-1}.scene-image-preview{flex-direction:column;align-items:stretch}.scene-image-box{max-width:100%}}
+
+/* Global support export + scene-specific persistent error message. */
+.global-diagnostic{font-size:11px;padding:9px 12px}.global-diagnostic .icon{width:16px;height:16px}
+.scene-heading-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.scene-error-banner{display:flex;align-items:flex-start;gap:14px;padding:15px 18px;margin:0 0 18px;border-radius:12px;background:#442934;border:1px solid #8e4d61;color:#ffdfe4;line-height:1.5}
+.scene-error-banner[hidden]{display:none}
+.scene-error-banner>.icon{flex-shrink:0;margin-top:3px;color:#ffb0bc}
+.scene-error-banner>div{flex:1;min-width:0}.scene-error-banner strong{font-size:13px}.scene-error-banner p{margin:5px 0 6px;font-size:12px;overflow-wrap:anywhere}.scene-error-banner small{color:#e1aebb}
+.scene-error-banner button{flex-shrink:0}
+@media(max-width:1080px){.global-diagnostic span{display:none}.global-diagnostic{padding:10px}.scene-error-banner{flex-wrap:wrap}.scene-error-banner button{margin-left:30px}}
+@media(max-width:740px){.scene-heading-actions{justify-content:flex-start}.scene-error-banner{display:block}.scene-error-banner button{margin-top:12px;margin-left:0}}

@@ -151,7 +151,7 @@
     try { const r = await request(path, obj); if (message) notify(message); await loadState(); return r; }
     catch (e) { notify(e.message, true); throw e; }
   }
-  const labels = { dashboard:'Übersicht', assets:'Asset-Bibliothek', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
+  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', assets:'Asset-Bibliothek', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
   const L = key => t(labels[key] || key);
   function navigate(next) {
     page = next;
@@ -159,6 +159,7 @@
     document.querySelectorAll('.nav-item').forEach(e => e.classList.toggle('active', e.dataset.page === next));
     $('crumb').textContent = L(next);
     if (next === 'workflow') inspectWorkflow(true);
+    if (next === 'scenes') {if (!sceneModelsLoaded) sceneFetchModels();loadSceneStatus();}
     if (next === 'assets') setTimeout(() => $('assetSearch').focus(), 60);
     loadState();
     window.scrollTo({top:0, behavior:'smooth'});
@@ -246,6 +247,7 @@
     renderAssets(state);
     renderLogs(state.logs);
     renderTimers();
+    setText('sceneRootLabel',s.root||t('Kein Root gewählt'));
     const running = state.running || state.scanning;
     ['scanButton','browseFolder','chooseMissing','selectVisible','clearSelection','resetButton','saveWorkflow','saveSettings'].forEach(id => $(id).disabled = running);
     $('pauseButton').disabled = !state.running;
@@ -512,6 +514,7 @@
       document.querySelectorAll('[data-language-picker]').forEach(e=>e.value=next);
       $('crumb').textContent=L(page);
       if (state) {state.settings.language=next; render(state);}
+      if (page === 'scenes') {renderSceneDraft(); loadSceneStatus();}
       if (workflowInfo) {
         setText('workflowSummary', `${workflowInfo.nodes} ${t('Nodes erkannt')} · ${workflowInfo.images.length} ${t('Bild-Eingänge')} · ${workflowInfo.outputs.length} ${t('mögliche GLB-Exporte')}`);
         setText('workflowState', t('Workflow analysiert'));
@@ -527,6 +530,236 @@
     try { await navigator.clipboard.writeText(lines);notify(t('Protokoll kopiert.')); }
     catch(e){notify(t('Kopieren nicht verfügbar:')+' '+e.message,true);}
   };
+
+  // Scene Studio is independent of the 3D batch. Inventory review always precedes generation.
+  const SCENE_CATEGORIES = ['Characters','Props','Architecture','Vegetation','Vehicles','Environment','Other'];
+  let sceneDraft = [], sceneId = '', sceneCurrentName = '', sceneBusy = false, sceneRefreshing = false;
+  let sceneModelsLoaded = false, scenePreviewObjectUrl = '';
+  const sceneT = (s) => t(s);
+  const SCENE_STATUSES = {pending:'Ausstehend',running:'Läuft',done:'Fertig',error:'Fehler',uncertain:'Unklar',
+    excluded:'Character – separate Rigging-Pipeline',
+    prepared:'In Vorbereitung',paused:'Pausiert',partial:'Teilweise abgeschlossen',failed:'Fehlgeschlagen',interrupted:'Unterbrochen',completed:'Abgeschlossen'};
+
+  function renderSceneDraft() {
+    $('sceneDraftCount').textContent = sceneDraft.length + ' Assets';
+    const host = $('sceneDraftList'); host.replaceChildren();
+    if (!sceneDraft.length) {
+      const p=document.createElement('p'); p.className='hint-text';
+      p.textContent=sceneT('Keine Vorschläge. Asset manuell hinzufügen oder lokal erkennen lassen.');
+      host.appendChild(p); return;
+    }
+    sceneDraft.forEach((item, index) => {
+      const card=document.createElement('div'); card.className='scene-draft-item';
+      const top=document.createElement('div'); top.className='scene-draft-top';
+      function field(caption, type, value, onChange) {
+        const label=document.createElement('label');label.textContent=sceneT(caption);
+        const el=document.createElement(type); el.value=value||''; el.oninput=e=>onChange(e.target.value);
+        if(type==='input'){el.maxLength=90;}
+        if(type==='textarea'){el.maxLength=700;}
+        label.appendChild(el);return label;
+      }
+      top.append(field('Name','input',item.name,val=>item.name=val));
+      const label=document.createElement('label'); label.textContent=sceneT('Kategorie');
+      const sel=document.createElement('select');SCENE_CATEGORIES.forEach(c=>sel.add(new Option(c,c)));
+      sel.value=item.category;sel.onchange=e=>{item.category=e.target.value;renderSceneDraft();};label.appendChild(sel);top.append(label);
+      const remove=document.createElement('button');remove.type='button';remove.textContent=sceneT('Entfernen');
+      remove.onclick=()=>{sceneDraft.splice(index,1);renderSceneDraft();};top.append(remove);
+      card.append(top,field('Beschreibung / Wiedererkennungsmerkmale','textarea',item.detail,val=>item.detail=val));
+      if(item.category==='Characters'){
+        const note=document.createElement('p');note.className='hint-text';
+        note.textContent=sceneT('Character – erkannt, aber von 2D- und 3D-Generierung ausgeschlossen (Rigging separat).');
+        card.append(note);
+      }
+      host.append(card);
+    });
+  }
+  function sceneSetBusy(next){
+    sceneBusy=next;
+    ['sceneSuggest','scenePrepare','sceneRefreshModels','sceneAdd'].forEach(id=>$(id).disabled=next);
+    $('sceneRunStatus').textContent=next?sceneT('Läuft'):sceneT('Bereit');
+  }
+  async function sceneFetchModels(){
+    const field=$('sceneVisionMessage');
+    const previous=$('sceneModel').value;
+    try{
+      const data=await request('/api/ollama/models');
+      const select=$('sceneModel');select.replaceChildren();
+      select.add(new Option(sceneT('Vision-Modell in Ollama wählen.'),''));
+      data.models.forEach(m=>select.add(new Option(m.name + (m.vision_hint?' · Vision':''),m.name)));
+      const known=data.models.map(m=>m.name);
+      const suggested=known.find(x=>x===previous) || known.find(x=>x===data.selected) || data.models.find(x=>x.vision_hint)?.name || '';
+      select.value=suggested;
+      field.textContent=data.models.some(x=>x.vision_hint)?
+        sceneT('Hinweis: Modellname allein garantiert keine Bildfähigkeit; verwende ein Vision-Modell.'):
+        sceneT('Kein lokal installiertes Vision-Modell erkannt.');
+      sceneModelsLoaded=true;
+      if(!suggested) notify(sceneT('Kein lokal installiertes Vision-Modell erkannt.'),true);
+    }catch(e){
+      $('sceneModel').replaceChildren(new Option(sceneT('Ollama ist offline. Du kannst die Liste manuell pflegen.'),''));
+      field.textContent=sceneT('Verbindung fehlgeschlagen:')+' '+e.message;
+      sceneModelsLoaded=false;
+    }
+  }
+  $('sceneRefreshModels').onclick=()=>sceneFetchModels();
+  $('sceneModel').onchange=async e=>{
+    if(!e.target.value) return;
+    try {await request('/api/ollama/model',{model:e.target.value});}
+    catch(error){notify(error.message,true);}
+  };
+  $('sceneGoAssets').onclick=()=>navigate('assets');
+  $('sceneBrowse').onclick=async()=>{
+    try{
+      const data=await request('/api/choose-scene',{});
+      if(data.path){
+        $('sceneSource').value=data.path;
+        if(!$('sceneName').value.trim())
+          $('sceneName').value=data.path.split(/[\\/]/).pop().replace(/\.[^.]+$/,'').replace(/[-_]/g,' ').slice(0,90);
+      }
+    }catch(e){notify(e.message,true);}
+  };
+  $('sceneAdd').onclick=()=>{
+    if(sceneDraft.length>=40){notify('Maximal 40 Assets pro Szene.',true);return;}
+    sceneDraft.push({name:'',category:'Props',detail:''});renderSceneDraft();
+    $('sceneDraftList').lastElementChild?.querySelector('input')?.focus();
+  };
+  $('sceneSuggest').onclick=async()=>{
+    const source_path=$('sceneSource').value.trim(),model=$('sceneModel').value;
+    if(!source_path){notify(sceneT('Bitte zuerst ein Szenenbild wählen.'),true);return;}
+    if(!model){notify(sceneT('Vision-Modell in Ollama wählen.'),true);return;}
+    sceneSetBusy(true);
+    $('sceneVisionMessage').textContent=sceneT('Objekte werden lokal erkannt …');
+    try{
+      const data=await request('/api/scene/suggest',{source_path,model});
+      // Keep the successful local model as the user's preference.
+      try {await request('/api/ollama/model',{model});} catch (_) { /* generation proposal remains usable */ }
+      sceneDraft=data.items.map(item=>({name:item.name,category:item.category,detail:item.detail}));
+      renderSceneDraft();
+      $('sceneVisionMessage').textContent=sceneT('Lokale Asset-Vorschläge geladen. Bitte vor dem Start prüfen.');
+      notify(sceneT('Lokale Asset-Vorschläge geladen. Bitte vor dem Start prüfen.'));
+    }catch(e){$('sceneVisionMessage').textContent=e.message;notify(e.message,true);}
+    finally{sceneSetBusy(false);}
+  };
+  $('scenePrepare').onclick=async()=>{
+    const source_path=$('sceneSource').value.trim(),name=$('sceneName').value.trim();
+    if(!source_path){notify(sceneT('Bitte zuerst ein Szenenbild wählen.'),true);return;}
+    if(!state?.settings.root){notify(sceneT('Bitte zuerst den Projekt-Root setzen.'),true);return;}
+    if(!sceneDraft.length){notify(sceneT('Noch keine Assets vorhanden.'),true);return;}
+    sceneSetBusy(true);
+    try{
+      const result=await request('/api/scene/prepare',{source_path,name,items:sceneDraft});
+      sceneId=result.scene.id;
+      notify(sceneT('Szene wurde vorbereitet. Jetzt kannst du die 2D-Bilder erzeugen.'));
+      await loadSceneStatus();
+    }catch(e){notify(e.message,true);}
+    finally{sceneSetBusy(false);}
+  };
+  async function loadSceneStatus(){
+    if(sceneRefreshing||!state?.settings?.root)return;
+    sceneRefreshing=true;
+    try{
+      const payload=await request('/api/scene/state'+(sceneId?'?'+new URLSearchParams({id:sceneId}):''));
+      const select=$('sceneSaved');
+      const entries=payload.scenes||[];
+      if(!sceneId&&entries.length)sceneId=entries[entries.length-1].id;
+      if(sceneId&&!payload.scene){
+        const detail=await request('/api/scene/state?'+new URLSearchParams({id:sceneId}));
+        payload.scene=detail.scene;
+      }
+      const signature=entries.map(x=>x.id).join('|');
+      if(select.dataset.signature!==signature){
+        select.replaceChildren(new Option(sceneT('Keine gespeicherte Szene'),''));
+        entries.forEach(item=>select.add(new Option(item.name+' ('+item.done+'/'+item.items+')',item.id)));
+        select.dataset.signature=signature;
+      }
+      select.value=sceneId;
+      const scene=payload.scene;
+      sceneCurrentName=scene?.name || '';
+      const sceneError=payload.worker_error || (scene?.state==='interrupted' ? sceneT('Szenenlauf unterbrochen. Prüfe die ComfyUI-Queue und erstelle einen Diagnose-Dump.') : '');
+      $('sceneErrorBanner').hidden=!sceneError;
+      $('sceneErrorText').textContent=sceneError;
+      $('sceneShowSource').disabled=!scene;
+      const isActive=!!payload.running;
+      $('sceneStart').disabled=isActive || !!state.running || !scene ||
+        !scene.items.some(item=>item.category!=='Characters'&&['pending','running'].includes(item.status));
+      $('scenePause').disabled=!isActive;
+      $('sceneRunStatus').textContent=scene?sceneT(SCENE_STATUSES[scene.state]||scene.state):sceneT('Bereit');
+      const rows=$('sceneSavedItems');rows.replaceChildren();
+      if(!scene){
+        $('sceneProgressLabel').textContent=sceneT('Noch keine Szene');
+        $('sceneProgressNumber').textContent='0 / 0';$('sceneProgressBar').style.width='0%';
+        const p=document.createElement('p');p.className='hint-text';p.textContent=sceneT('Keine Szene gespeichert.');rows.append(p);return;
+      }
+      const activeItems=scene.items.filter(it=>it.category!=='Characters');
+      const total=activeItems.length,done=activeItems.filter(it=>it.status==='done').length;
+      const blocked=scene.items.filter(it=>['error','uncertain'].includes(it.status)).length;
+      $('sceneProgressLabel').textContent=scene.name+' · '+sceneT(SCENE_STATUSES[scene.state]||scene.state)+(blocked?' · '+blocked+' '+sceneT('Fehler'):'');
+      $('sceneProgressNumber').textContent=done+' / '+total;
+      $('sceneProgressBar').style.width=total?(done/total*100)+'%':'0%';
+      scene.items.forEach(item=>{
+        const el=document.createElement('div');el.className='scene-saved-item';
+        const name=document.createElement('div');
+        const strong=document.createElement('strong');strong.textContent=item.name;
+        const small=document.createElement('small');small.textContent=item.category;name.append(strong,small);
+        const status=document.createElement('div');status.className='scene-state '+(item.status==='done'?'done':item.status==='error'||item.status==='uncertain'?'failed':'');
+        status.textContent=sceneT(SCENE_STATUSES[item.status]||item.status);
+        const path=document.createElement('div');path.className='scene-output';
+        path.textContent=item.output||item.error||(item.stage?item.stage+' · '+item.prompt_id:'–');
+        const actions=document.createElement('div');
+        if(item.status==='done'){
+          const btn=document.createElement('button');btn.className='small-outline';btn.textContent=sceneT('Vorschau');
+          btn.onclick=()=>openScenePreview(scene.id,item.slug,item.name,item.output);actions.append(btn);
+        }
+        if(['error','uncertain'].includes(item.status)){
+          const btn=document.createElement('button');btn.className='small-outline';btn.textContent=sceneT('Job zurücksetzen');
+          btn.disabled=isActive;btn.onclick=()=>resetSceneItem(scene.id,item.slug);actions.append(btn);
+        }
+        el.append(name,status,path,actions);rows.append(el);
+      });
+    }catch(e){
+      $('sceneRunStatus').textContent=sceneT('Fehler');
+      $('sceneErrorBanner').hidden=false;
+      $('sceneErrorText').textContent=e.message;
+    }
+    finally{sceneRefreshing=false;}
+  }
+  $('sceneSaved').onchange=e=>{sceneId=e.target.value;loadSceneStatus();};
+  $('sceneShowSource').onclick=()=>{if(sceneId)openScenePreview(sceneId,'',sceneCurrentName,'Szenenoriginal');};
+  $('sceneRefresh').onclick=()=>loadSceneStatus();
+  $('sceneStart').onclick=async()=>{
+    if(!sceneId)return;
+    try{await request('/api/scene/start',{id:sceneId,kontext_path:$('sceneKontext').value.trim(),background_path:$('sceneBg').value.trim()});
+      notify(sceneT('2D-Erzeugung gestartet.'));await loadSceneStatus();
+    }catch(e){notify(e.message,true);}
+  };
+  $('scenePause').onclick=async()=>{
+    try{await request('/api/scene/pause',{});notify(sceneT('Pause angefordert.'));await loadSceneStatus();}
+    catch(e){notify(e.message,true);}
+  };
+  async function resetSceneItem(id,slug){
+    const answer=await confirmDialog(sceneT('Job zurücksetzen'),sceneT('Vor dem Zurücksetzen Queue/History in ComfyUI kontrolliert? Ein alter Auftrag könnte noch laufen.'),[],sceneT('Ja, manuell zurücksetzen'));
+    if(!answer)return;
+    try{await request('/api/scene/reset',{id,slug,confirmed:true});await loadSceneStatus();}
+    catch(e){notify(e.message,true);}
+  }
+  async function openScenePreview(id,slug,name,path){
+    try{
+      const response=await request('/api/scene/image?'+new URLSearchParams({id,slug}));
+      const blob=await response.blob();
+      if(scenePreviewObjectUrl)URL.revokeObjectURL(scenePreviewObjectUrl);
+      scenePreviewObjectUrl=URL.createObjectURL(blob);
+      $('scenePreviewImg').src=scenePreviewObjectUrl;
+      $('scenePreviewTitle').textContent=name;
+      $('scenePreviewPath').textContent=path;
+      $('sceneImagePreview').hidden=false;
+    }catch(e){notify(sceneT('Szenen-Vorschau konnte nicht geladen werden.')+' '+e.message,true);}
+  }
+  $('sceneClosePreview').onclick=()=>{
+    $('sceneImagePreview').hidden=true;$('scenePreviewImg').removeAttribute('src');
+    if(scenePreviewObjectUrl)URL.revokeObjectURL(scenePreviewObjectUrl);scenePreviewObjectUrl='';
+  };
+  // Poll scene progress independently without changing draft inputs during review.
+  setInterval(()=>{if(page==='scenes' && !sceneBusy)loadSceneStatus();},3000);
+
   loadState();
   setInterval(loadState, 2600);
   setInterval(renderTimers, 1000);

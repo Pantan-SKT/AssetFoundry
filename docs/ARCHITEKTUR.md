@@ -1,4 +1,4 @@
-# Architektur – 3D Asset Generator Batch 1.2.1 (AssetFoundry)
+# Architektur – 3D Asset Generator Batch 1.3.0 (AssetFoundry)
 
 ## Architekturprinzip
 
@@ -66,3 +66,7 @@ Neue Engines sollen einen eigenen Adapter erhalten; sie verändern **nicht** `as
 ## Stabilitätsupdate 1.2.1
 
 Die Batch-Ergebnisse werden als eigenständiges, rückwärtskompatibles `last-run.json`-Feld gespeichert. Der Controller bereitet Run-Daten vor und startet erst danach den Thread (Race-Schutz). Abschlusszustände werden durch `run_progress.outcome` ermittelt; ein fehlgeschlagener Job kann keinen falschen `completed`-Status auslösen. Beim Wiederanlauf wird der Zeitanteil ohne aktiven Worker nicht als Bearbeitungsdauer verbucht. Siehe `UPDATEPLAN_1_2_1.md`.
+
+## Neues Modul Scene Studio v1.3.0
+
+Separates `scene_vision` (Ollama-Vorschläge), `scene_assets` (Root/Manifest/RGBA), `scene_workflow` (PNG-API-Adapter), `scene_pipeline` (FLUX→BiRefNet) und eigenständige Dashboard/API-/Frontend-Routen. Die bestehende GLB-Batch-Engine bleibt unverändert. Siehe `UPDATEPLAN_1_3_0.md`.

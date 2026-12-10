@@ -104,6 +104,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if p == '/api/state':
                 return self._send(c.snapshot(q.get('q', [''])[0], q.get('filter', ['all'])[0],
                                              q.get('page', ['0'])[0], q.get('size', ['100'])[0]))
+            if p == '/api/ollama/models':
+                return self._send({'ok': True, **c.ollama_models()})
+            if p == '/api/scene/image':
+                body, mime = c.scene_image(q.get('id', [''])[0], q.get('slug', [''])[0])
+                return self._send(body, mime)
+            if p == '/api/scene/state':
+                return self._send({'ok': True, **c.scene_status(q.get('id', [''])[0])})
             if p == '/api/workflow':
                 path = q.get('path', [''])[0] or c.settings.workflow_path
                 return self._send({'ok': True, **c.inspect_workflow(path)})
@@ -117,6 +124,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except FileNotFoundError as exc:
             return self._fail(exc, 404)
         except (ValueError, RuntimeError, OSError, TypeError) as exc:
+            if isinstance(exc, OSError):
+                self.server.controller.log_exception('HTTP-Anfrage fehlgeschlagen', exc)
             return self._fail(exc)
 
     def _static(self, name):
@@ -151,6 +160,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = c.start_scan(str(data.get('root', '')).strip())
             elif p == '/api/choose-folder':
                 result = {'path': self._choose_file(True, c.settings.root)}
+            elif p == '/api/choose-scene':
+                result = {'path': self._choose_file(False, c.settings.root, scene_image=True)}
             elif p == '/api/choose-workflow':
                 result = {'path': self._choose_file(False, c.settings.workflow_path)}
             elif p == '/api/toggle':
@@ -166,6 +177,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = c.save_workflow(data)
             elif p == '/api/ping':
                 result = c.test_connection()
+            elif p == '/api/ollama/model':
+                result = c.set_ollama_model(data.get('model'))
+            elif p == '/api/scene/suggest':
+                result = c.scene_suggest(data)
+            elif p == '/api/scene/prepare':
+                result = c.scene_prepare(data)
+            elif p == '/api/scene/start':
+                result = c.scene_start(data.get('id', ''), data.get('kontext_path', ''), data.get('background_path', ''))
+            elif p == '/api/scene/pause':
+                result = c.scene_pause()
+            elif p == '/api/scene/reset':
+                result = c.scene_reset(data.get('id', ''), data.get('slug', ''), data.get('confirmed'))
             elif p == '/api/start':
                 result = c.start_batch(data.get('replace', False))
             elif p == '/api/pause':
@@ -178,8 +201,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = c.diagnostics(include_paths=data.get('include_paths', False))
                 return self._send(body, 'application/zip', download='AssetFoundry-Diagnose-' + time.strftime('%Y%m%d-%H%M%S') + '.zip')
             elif p == '/api/quit':
-                if c.running:
-                    raise RuntimeError('Laufender Batch: zuerst pausieren und abschliessen lassen.')
+                if c.running or c.scene_running:
+                    raise RuntimeError('Laufende Verarbeitung: zuerst pausieren und abschliessen lassen.')
                 c.close()
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 result = {'ok': True}
@@ -187,9 +210,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._fail('Nicht gefunden.', 404)
             return self._send({'ok': True, **result})
         except (ValueError, RuntimeError, TypeError, OSError, KeyError) as exc:
+            if isinstance(exc, OSError):
+                self.server.controller.log_exception('HTTP-Schreibvorgang fehlgeschlagen', exc)
             return self._fail(exc)
 
-    def _choose_file(self, directory, current):
+    def _choose_file(self, directory, current, scene_image=False):
         # A native Windows chooser is optional convenience; manual paths always work.
         try:
             import tkinter as tk
@@ -202,8 +227,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             root.attributes('-topmost', True)
             if directory:
                 return filedialog.askdirectory(parent=root, initialdir=current if Path(current).is_dir() else str(Path.home()), title='Choose asset folder' if getattr(self.server.controller.settings, 'language', 'de') == 'en' else 'Asset-Ordner wählen') or ''
-            return filedialog.askopenfilename(parent=root, initialdir=str(Path(current).parent) if current else str(Path.cwd()),
-                                              filetypes=[('ComfyUI-API-Workflow', '*.json')], title='Choose ComfyUI API JSON' if getattr(self.server.controller.settings, 'language', 'de') == 'en' else 'ComfyUI API-JSON wählen') or ''
+            initial = Path(current)
+            folder = initial if initial.is_dir() else initial.parent
+            return filedialog.askopenfilename(parent=root, initialdir=str(folder if folder.exists() else Path.home()),
+                                              filetypes=[('Szenenbilder', '*.png *.jpg *.jpeg *.webp')] if scene_image else [('ComfyUI-API-Workflow', '*.json')],
+                                              title=('Szenenbild wählen' if scene_image else 'ComfyUI API-JSON wählen')) or ''
         finally:
             root.destroy()
 

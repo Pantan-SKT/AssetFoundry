@@ -37,7 +37,7 @@ def scan(root: Path) -> list[Asset]:
         raise ValueError('Kein gültiger Hauptordner.')
     result = []
     for folder, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted((d for d in dirs if d.lower() != '.assetfoundry' and
+        dirs[:] = sorted((d for d in dirs if d.casefold() not in ('.assetfoundry', 'characters') and
                            not (Path(folder) / d).is_symlink()), key=str.casefold)
         seen = {name.casefold(): name for name in files}
         for name in sorted(files, key=str.casefold):

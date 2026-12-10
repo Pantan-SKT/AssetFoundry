@@ -1,0 +1,227 @@
+{
+  "136": {
+    "inputs": {
+      "filename_prefix": "flux.1_kontext_dev",
+      "images": [
+        "192:8",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.39"
+    }
+  },
+  "190": {
+    "inputs": {
+      "image": "Lumi der Fuchs in T-Pose.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.64"
+    }
+  },
+  "192:39": {
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:38": {
+    "inputs": {
+      "clip_name1": "clip_l.safetensors",
+      "clip_name2": "t5xxl_fp8_e4m3fn_scaled.safetensors",
+      "type": "flux",
+      "device": "default"
+    },
+    "class_type": "DualCLIPLoader",
+    "_meta": {
+      "title": "Load CLIP (Dual)",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:135": {
+    "inputs": {
+      "conditioning": [
+        "192:6",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.39"
+    }
+  },
+  "192:8": {
+    "inputs": {
+      "samples": [
+        "192:31",
+        0
+      ],
+      "vae": [
+        "192:39",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:124": {
+    "inputs": {
+      "pixels": [
+        "192:42",
+        0
+      ],
+      "vae": [
+        "192:39",
+        0
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE Encode",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.39"
+    }
+  },
+  "192:35": {
+    "inputs": {
+      "guidance": 2.5,
+      "conditioning": [
+        "192:177",
+        0
+      ]
+    },
+    "class_type": "FluxGuidance",
+    "_meta": {
+      "title": "FluxGuidance",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:37": {
+    "inputs": {
+      "unet_name": "flux1-dev-kontext_fp8_scaled.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:177": {
+    "inputs": {
+      "conditioning": [
+        "192:6",
+        0
+      ],
+      "latent": [
+        "192:124",
+        0
+      ]
+    },
+    "class_type": "ReferenceLatent",
+    "_meta": {
+      "title": "Set Reference Latent",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.41"
+    }
+  },
+  "192:146": {
+    "inputs": {
+      "direction": "right",
+      "match_image_size": true,
+      "spacing_width": 0,
+      "spacing_color": "white",
+      "image1": [
+        "190",
+        0
+      ]
+    },
+    "class_type": "ImageStitch",
+    "_meta": {
+      "title": "Stitch Images",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.40"
+    }
+  },
+  "192:42": {
+    "inputs": {
+      "image": [
+        "192:146",
+        0
+      ]
+    },
+    "class_type": "FluxKontextImageScale",
+    "_meta": {
+      "title": "FluxKontextImageScale",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:31": {
+    "inputs": {
+      "seed": 8867220255354,
+      "steps": 20,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "192:37",
+        0
+      ],
+      "positive": [
+        "192:35",
+        0
+      ],
+      "negative": [
+        "192:135",
+        0
+      ],
+      "latent_image": [
+        "192:124",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  },
+  "192:6": {
+    "inputs": {
+      "text": "Using the provided reference image, preserve Lumi the fox's exact character design, facial features, fur colors, proportions and recognizable appearance. Place Lumi in a magical snowy pine forest at night, standing on a snow-covered path and looking toward a mysterious warm golden light between the trees. Beautiful cinematic 3D animated film style, soft volumetric lighting, gentle snowfall, detailed winter environment, widescreen 16:9 composition. Do not redesign the character.",
+      "clip": [
+        "192:38",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Positive Prompt)",
+      "cnr_id": "comfy-core",
+      "ver": "0.3.38"
+    }
+  }
+}

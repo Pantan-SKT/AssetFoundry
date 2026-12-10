@@ -20,6 +20,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from . import __version__
 from .models import settings_file
+from .scene_assets import SceneProject
 from .run_progress import tally
 
 # Diagnostic archives must not grow with asset count. This limit is large
@@ -27,6 +28,7 @@ from .run_progress import tally
 MAX_JOBS = 10_000
 MAX_FILE_BYTES = 700_000
 MAX_RECENT = 300
+MAX_SCENES = 25
 
 
 def _tail(path: Path, size: int = MAX_FILE_BYTES) -> str:
@@ -49,7 +51,7 @@ def _mask_text(text: str, paths: list[str]) -> str:
         text = text.replace(path.replace('\\', '/'), '<PFAD>')
         text = text.replace(path.replace('/', '\\'), '<PFAD>')
     # Mask common user profile roots independently of the configured asset root.
-    text = re.sub(r'(?i)\b[A-Z]:[\\/](?:Users|Benutzer)[\\/][^\\/\s]+', r'<BENUTZERPFAD>', text)
+    text = re.sub(r'(?i)\b[A-Z]:[\\/](?:Users|Benutzer)[\\/][^\\/\r\n]+', r'<BENUTZERPFAD>', text)
     text = re.sub(r'/(?:home|Users)/[^/\s]+', '<BENUTZERPFAD>', text)
     # Prevent accidental credential disclosure from unusual ComfyUI error messages.
     text = re.sub(r'(?i)\b(authorization|api[_-]?key|password|secret|token)\s*[:=]\s*[\'\"]?[^\s,\'\"]+',
@@ -65,6 +67,35 @@ def _sanitize_data(obj, paths, include_paths):
     if isinstance(obj, dict):
         return {str(k): _sanitize_data(v, paths, include_paths) for k, v in obj.items()}
     return obj
+
+
+def _scene_snapshot(root: str) -> dict:
+    """Bounded scene states only: no images, source descriptions or workflow bodies."""
+    result = {'scenes': [], 'read_errors': []}
+    if not root or not Path(root).is_dir():
+        return result
+    try:
+        project = SceneProject(Path(root))
+        directory = project.internal
+        if not directory.is_dir():
+            return result
+        folders = [p for p in directory.iterdir() if p.is_dir() and not p.is_symlink()]
+        folders.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for folder in folders[:MAX_SCENES]:
+            try:
+                m = project.load(folder.name)
+                result['scenes'].append({
+                    'id': m.get('id', ''), 'name': m.get('name', ''), 'state': m.get('state', ''),
+                    'items': [{k: item.get(k, '') for k in (
+                        'name', 'category', 'slug', 'status', 'stage', 'phase', 'phase_done',
+                        'prompt_id', 'submitted', 'error', 'output')}
+                        for item in m.get('items', [])[:40] if isinstance(item, dict)],
+                })
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                result['read_errors'].append({'scene': folder.name, 'error': str(exc)[:300]})
+    except (OSError, ValueError) as exc:
+        result['read_errors'].append({'scene': '(project)', 'error': str(exc)[:300]})
+    return result
 
 
 def build_diagnostics(controller, include_paths: bool = False) -> bytes:
@@ -95,6 +126,9 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         asset_count = len(controller.assets)
         connection = controller.connection
         scanning = controller.scanning
+        scene_running = controller.scene_running
+        scene_id = (controller.scene_runner.scene_id if controller.scene_runner else '')
+        scene_error = controller.scene_worker_error
     # The output is deliberately a snapshot: archive creation never mutates job state.
     config = {k: v for k, v in settings.items() if k not in ('root', 'workflow_path')}
     if include_paths:
@@ -112,11 +146,14 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         'privacy': 'vollstaendige_pfade' if include_paths else 'absolute_pfade_verdeckt',
         'platform': platform.platform(), 'python': sys.version.split()[0],
         'connection': connection, 'scanning': scanning,
+        'scene_running': scene_running, 'active_scene_id': scene_id,
+        'scene_worker_error': scene_error,
         'settings': config, 'resources': metrics, 'last_error': error,
         'batch': run, 'assets_scanned': asset_count,
         'job_count_total': len(store.jobs) if store is not None else 0,
         'jobs_in_archive': len(job_items),
     }
+    scene_data = _scene_snapshot(root)
     jobs = []
     for rel, job in job_items:
         jobs.append({'asset': rel, 'state': job.status, 'message': job.message,
@@ -131,6 +168,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
     contents = {
         'diagnose.json': json.dumps(_sanitize_data(metadata, paths, include_paths), indent=2, ensure_ascii=False),
         'jobs.json': json.dumps(_sanitize_data(jobs, paths, include_paths), indent=2, ensure_ascii=False),
+        'scenes.json': json.dumps(_sanitize_data(scene_data, paths, include_paths), indent=2, ensure_ascii=False),
         'recent_events.json': recent_json,
         'activity.log': activity,
         'errors.log': errors,
@@ -138,7 +176,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
             'AssetFoundry Diagnose-Dump\n'
             '------------------------\n'
             'Enthaelt: Umgebung, Systemlast, Einstellungen, Batch-Zeiten, Jobstatus,\n'
-            'ComfyUI-Prompt-IDs, Fehlermeldungen und lokale Ereignisprotokolle.\n'
+            'Szenen-/Assetstatus, ComfyUI-Prompt-IDs, Python-Fehler und lokale Logs.\n'
             'Enthaelt NICHT: PNG, GLB, API-Workflow-JSON, Auth-Token oder API-Schluessel.\n'
             'Es koennen dennoch Dateinamen und Text aus Fehlermeldungen enthalten sein.\n'
             'Bitte den Inhalt vor dem Weitergeben pruefen.\n'

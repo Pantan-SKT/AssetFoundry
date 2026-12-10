@@ -23,6 +23,9 @@ from .resources import ResourceMonitor, Metrics
 from .state import JobStore, RunStore
 from .workflow import Workflow
 from .thumbnails import ThumbnailService
+from .scene_assets import SceneProject
+from .scene_pipeline import SceneRunner
+from .scene_vision import suggest as scene_suggest, list_local_models
 
 BASE = Path(__file__).resolve().parent.parent
 ERROR_STATES = {'fehler', 'ungültige GLB', 'gesperrt', 'unklar', 'bild-geändert', 'ausgabe-fehler', 'zeitlimit'}
@@ -41,6 +44,9 @@ class DashboardController:
         self.selected: set[str] = set()
         self.store = None
         self.runner: BatchRunner | None = None
+        self.scene_runner: SceneRunner | None = None
+        self.scene_worker_error = ''
+        self.scene_error_id = ''
         self.scanning = False
         self.connection: str = 'unknown'
         self.last_metrics = Metrics()
@@ -117,6 +123,10 @@ class DashboardController:
         self._last_heartbeat_saved = now
 
     @property
+    def scene_running(self) -> bool:
+        return bool(self.scene_runner and self.scene_runner.running)
+
+    @property
     def running(self) -> bool:
         return bool(self.runner and self.runner.running)
 
@@ -125,8 +135,8 @@ class DashboardController:
         if not path.is_dir():
             raise ValueError('Der ausgewählte Asset-Ordner existiert nicht.')
         with self.lock:
-            if self.running:
-                raise RuntimeError('Während des Batches kann der Ordner nicht gewechselt werden.')
+            if self.running or self.scene_running:
+                raise RuntimeError('Während einer Verarbeitung kann der Ordner nicht gewechselt werden.')
             if self.scanning:
                 raise RuntimeError('Der Scanner läuft bereits.')
             self.scanning = True
@@ -261,7 +271,7 @@ class DashboardController:
             current_active = (self._job_active_seconds(current_job, now, active)
                               if current_job else 0.0)
             return {'version': __version__, 'settings': asdict(self.settings), 'scanning': self.scanning,
-                    'running': active, 'connection': self.connection,
+                    'running': active, 'scene_running': self.scene_running, 'connection': self.connection,
                     'batch': {'started_at': self.batch_started_at, 'ended_at': self.batch_finished_at,
                               'heartbeat_at': self.batch_heartbeat_at, 'elapsed_seconds': int(elapsed),
                               'outcome': ('running' if active else self.batch_outcome),
@@ -436,7 +446,7 @@ class DashboardController:
     def start_batch(self, replace=False):
         if not isinstance(replace, bool): raise ValueError('Ungültiger Überschreibmodus.')
         with self.lock:
-            if self.running or self.scanning:
+            if self.running or self.scanning or self.scene_running:
                 raise RuntimeError('Eine Verarbeitung oder ein Scan läuft bereits.')
             if not self.settings.root or not self.asset_index:
                 raise ValueError('Bitte zuerst einen Ordner mit PNG-Dateien scannen.')
@@ -488,7 +498,7 @@ class DashboardController:
 
     def reset_selected(self):
         with self.lock:
-            if self.running or self.scanning: raise RuntimeError('Zuerst Batch/Scan beenden.')
+            if self.running or self.scanning or self.scene_running: raise RuntimeError('Zuerst Batch/Scan beenden.')
             if not self.selected: raise ValueError('Keine Assets ausgewählt.')
             if not self.settings.root: raise ValueError('Kein Asset-Ordner.')
             runner = self.runner if self.runner and self.runner.root == Path(self.settings.root).resolve() else BatchRunner(self.settings, self._notify)
@@ -550,6 +560,151 @@ class DashboardController:
                 self.log_exception('Systemmonitoring', exc)
             self.closed.wait(2.5)
 
+    def _scene_project(self):
+        if not self.settings.root or not Path(self.settings.root).is_dir():
+            raise ValueError('Zuerst einen Projekt-Root in der Asset-Bibliothek wählen.')
+        return SceneProject(Path(self.settings.root))
+
+    def scene_status(self, scene_id=''):
+        with self.lock:
+            project = self._scene_project()
+            scenes = project.list()
+            detail = project.load(scene_id) if scene_id else None
+            # An interrupted process can leave a durable 'running' manifest. Do
+            # not alter prompt IDs or attempt a dangerous implicit restart.
+            if detail and detail.get('state') == 'running' and not self.scene_running:
+                detail['state'] = 'interrupted'
+            error = self.scene_worker_error if scene_id and scene_id == self.scene_error_id else ''
+            return {'scenes': scenes, 'scene': detail, 'running': self.scene_running,
+                    'active_scene': self.scene_runner.scene_id if self.scene_running else '',
+                    'worker_error': error}
+
+    def scene_image(self, scene_id, slug=''):
+        project = self._scene_project()
+        manifest = project.load(scene_id)
+        if slug:
+            matches = [item for item in manifest['items'] if item.get('slug') == slug and item.get('status') == 'done']
+            if len(matches) != 1:
+                raise FileNotFoundError('Szenen-Asset nicht vorhanden.')
+            path = project.dest(manifest, matches[0])
+        else:
+            path = project._scene_dir(scene_id) / 'source.png'
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 100*1024*1024:
+            raise FileNotFoundError('Szenenbild nicht vorhanden.')
+        if slug:
+            # This is already a validated published PNG; serve its original RGBA.
+            from .assets import validate_png
+            validate_png(path)
+        return path.read_bytes(), 'image/png'
+
+    def scene_prepare(self, data):
+        with self.lock:
+            if self.running or self.scene_running or self.scanning:
+                raise RuntimeError('Während eines aktiven Auftrags keine neue Szene vorbereiten.')
+            project = self._scene_project()
+            scene = project.prepare(data.get('source_path', ''), data.get('name', ''), data.get('items'))
+            self.log('Szene angelegt: ' + scene['name'] + ' · ' + str(len(scene['items'])) + ' Assets')
+            return {'scene': scene}
+
+    def ollama_models(self):
+        models = list_local_models()
+        with self.lock:
+            chosen = self.settings.ollama_model
+        return {'models': models, 'selected': chosen, 'online': True}
+
+    def set_ollama_model(self, model):
+        if not isinstance(model, str):
+            raise ValueError('Ollama-Modellname muss Text sein.')
+        with self.lock:
+            # Persist only known installed models; never download or infer a model.
+            installed = {entry['name'] for entry in list_local_models()}
+            if model not in installed:
+                raise ValueError('Dieses Ollama-Modell ist lokal nicht installiert.')
+            from dataclasses import replace
+            settings = replace(self.settings, ollama_model=model)
+            settings.validate()
+            save_settings(settings)
+            self.settings = settings
+        self.log('Lokales Ollama-Vision-Modell ausgewählt: ' + model)
+        return {'selected': model}
+
+    def scene_suggest(self, data):
+        with self.lock:
+            if self.running or self.scene_running:
+                raise RuntimeError('Zuerst laufende Generierung beenden.')
+            self._scene_project()
+        model = data.get('model') or self.settings.ollama_model
+        if not model:
+            raise ValueError('Zuerst ein lokales Ollama-Vision-Modell wählen.')
+        items = scene_suggest(data.get('source_path', ''), model)
+        self.log('Ollama hat ' + str(len(items)) + ' Asset-Vorschläge geliefert (noch nicht freigegeben).')
+        return {'items': items}
+
+    def scene_start(self, scene_id, kontext_path='', background_path=''):
+        with self.lock:
+            if self.running or self.scene_running or self.scanning:
+                raise RuntimeError('Andere Verarbeitung oder ein Scan läuft bereits.')
+            project = self._scene_project()
+            project.load(scene_id)
+            context = Path(kontext_path).expanduser() if kontext_path else BASE / 'workflows' / 'scene_flux_kontext_api.json'
+            background = Path(background_path).expanduser() if background_path else BASE / 'workflows' / 'scene_birefnet_api.json'
+            def notify(message):
+                self.log(message, 'error' if 'Fehler:' in message or 'unklar:' in message else 'info')
+                if message.startswith('Szenenlauf beendet:'):
+                    def rescan():
+                        for _ in range(100):
+                            if not self.scene_running and not self.closed.is_set():
+                                try: self.start_scan(self.settings.root)
+                                except Exception as exc: self.log('Szenen-Scan: ' + str(exc), 'error')
+                                return
+                            time.sleep(.1)
+                    threading.Thread(target=rescan, daemon=True).start()
+            def on_error(context, exc):
+                with self.lock:
+                    self.scene_worker_error = str(exc)[:1200]
+                    self.scene_error_id = scene_id
+                self.log_exception(context + ' [' + scene_id + ']', exc)
+            runner = SceneRunner(project.root, Settings(**asdict(self.settings)),
+                                 context, background, notify, on_error=on_error,
+                                 on_issue=self.log_exception)
+            self.scene_worker_error = ''
+            self.scene_error_id = scene_id
+            self.scene_runner = runner
+            try:
+                runner.start(scene_id)
+            except Exception:
+                self.scene_runner = None
+                raise
+            self.log('2D-Extraktion gestartet: ' + scene_id)
+            return {'accepted': True}
+
+    def scene_pause(self):
+        with self.lock:
+            if not self.scene_running:
+                raise RuntimeError('Keine Szenenextraktion aktiv.')
+            self.scene_runner.pause()
+            return {'accepted': True}
+
+    def scene_reset(self, scene_id, item_slug, confirmed):
+        if confirmed is not True:
+            raise ValueError('Bitte zuerst ComfyUI Queue/History prüfen und Rücksetzung bestätigen.')
+        with self.lock:
+            if self.scene_running or self.running:
+                raise RuntimeError('Erst laufende Aufträge beenden.')
+            project = self._scene_project()
+            runner = self.scene_runner if self.scene_runner and self.scene_runner.project.root == project.root else None
+            if runner is None:
+                # Reset does not use ComfyUI or require workflow loading.
+                from .scene_assets import SceneProject
+                from .scene_pipeline import SceneRunner
+                # Use a minimal object with SceneRunner's safe reset semantics.
+                runner = object.__new__(SceneRunner)
+                runner.project = project
+                runner.thread = None
+            scene = runner.reset_error(scene_id, item_slug)
+            self.log('2D-Asset manuell zurückgesetzt: ' + item_slug)
+            return {'scene': scene}
+
     def diagnostics(self, include_paths=False) -> bytes:
         from .diagnostics import build_diagnostics
         if not isinstance(include_paths, bool):
@@ -560,5 +715,7 @@ class DashboardController:
 
     def close(self):
         self.closed.set()
+        if self.scene_running:
+            self.scene_runner.pause()
         if self.running:
             self.runner.pause()

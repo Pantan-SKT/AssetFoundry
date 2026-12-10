@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assetfoundry-local"
-version = "1.2.1"
-description = "Local PNG-to-GLB production pipeline with a secure browser-based desktop UI and ComfyUI backend"
+version = "1.3.2"
+description = "Local scene-to-RGBA-to-GLB asset pipeline with Ollama vision, ComfyUI and a secure desktop UI"
 readme = "README.md"
 requires-python = ">=3.10"
 keywords = ["comfyui", "3d", "glb", "batch", "desktop", "offline"]

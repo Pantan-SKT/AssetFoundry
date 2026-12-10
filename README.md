@@ -1,8 +1,32 @@
-# 3D Asset Generator Batch 1.2.1
+# 3D Asset Generator Batch 1.3.2
 
 **Deutsch | [English README](README_EN.md)** · **AssetFoundry** (interner Projekt-/Paketname) · Eigenständige, modulare Windows-Anwendung mit modernem, lokalem Desktop-Dashboard für **PNG → GLB** über **ComfyUI**.
 
-**Oberfläche (Deutsch / English):** Dashboard · Asset-Bibliothek · Workflow · Systemmonitor · Protokoll · Diagnose-Dump
+## Neu in 1.3.2 – Windows-Szenenstatus & Diagnose
+
+**Fix für `[WinError 5] Zugriff verweigert` beim Speichern von `manifest.json`.** Temporäre Windows-Dateisperren beim atomaren Austausch werden bis zu drei Sekunden lang mit Backoff erneut geprüft. Ein dauerhaft blockiertes Manifest beendet den Szenen-Worker kontrolliert und nachvollziehbar, statt eine zweite Exception zu verursachen. Bereits eingereichte ComfyUI-Aufträge werden **niemals automatisch nochmals gestartet**.
+
+Ein **Fehler- & Diagnose-Dump** ist nun oben auf allen Seiten, direkt unter **Szenen → 2D Assets**, sowie bei einem Szenenfehler im Warnbanner verfügbar. Das ZIP enthält zusätzlich `scenes.json`, Szenen-/Asset-Status und vollständige aufgezeichnete Python-Fehler. Es enthält keine PNG-/GLB-Dateien oder Workflow-JSONs. Absolute Pfade sind standardmässig verdeckt; trotzdem das ZIP vor dem Teilen prüfen.
+
+**94 Python-Offline-Tests bestanden.** Die Diagnose und Windows-Sperrbehandlung wurden in Simulationen geprüft; ein echter ComfyUI-/Windows-/GPU-Durchlauf auf deinem Rechner ist weiterhin notwendig. [Technischer Plan und Wiederaufnahme](docs/UPDATEPLAN_1_3_2.md).
+
+---
+
+## Neu in 1.3.0 – Szenenbilder in transparente Einzelassets zerlegen
+
+AssetFoundry besitzt jetzt den zusätzlichen Menüpunkt **„Szenen → 2D Assets“**. Du kannst einen lokalen Projekt-Root wählen, eine JPG-/PNG-/WebP-Szene laden, mit einem **lokal installierten Ollama-Vision-Modell** einzelne sichtbare Objekte vorschlagen lassen, die Liste manuell prüfen und freigeben. Anschliessend erzeugt die separate 2D-Pipeline mit den **beiden mitgelieferten ComfyUI-Workflows** pro Objekt eine freigestellte PNG-Datei.
+
+**Ablauf:** Szene → Ollama-Objektvorschläge → Freigabe → FLUX Kontext (isoliertes Einzelobjekt) → BiRefNet (Transparenz) → `Assets/<Szene>/<Kategorie>/<Asset>.png` → bestehende PNG→GLB-Generierung. Szenenoriginal, Zwischenbilder und Manifeste liegen ausschliesslich unter `.assetfoundry/scenes/`, damit der 3D-Scanner sie nicht versehentlich verarbeitet.
+
+**Modellauswahl:** AssetFoundry erkennt lokal installierte Ollama-Modelle über `127.0.0.1:11434`. Das gewünschte Vision-Modell lässt sich auswählen und lokal speichern; es gibt keinen Cloud-Fallback oder automatischen Download. Nach der Analyse wird Ollama angewiesen, das Modell aus dem Speicher zu entladen, um VRAM für ComfyUI freizugeben. Auch ohne Ollama kannst du die Asset-Liste manuell anlegen.
+
+**Wichtig:** Die Workflows verwenden lokal installierte FLUX- und BiRefNet-Modelle/Nodes. Es wurde **kein echter GPU-/Ollama-/ComfyUI-Lauf auf deinem PC durchgeführt**. Ein erster Test mit einer einfachen Szene und einem Asset ist ratsam. Blender/Low-Poly gehört nicht zu diesem Release.
+
+**83 Offline-Tests bestanden.** Ausführliche Bedienung, Projektablage, Architektur, Migrationshinweise und Grenzen: [Updateplan v1.3.0](docs/UPDATEPLAN_1_3_0.md).
+
+---
+
+**Oberfläche (Deutsch / English):** Dashboard · Szenen → 2D Assets · Asset-Bibliothek · Workflow · Systemmonitor · Protokoll · Diagnose-Dump
 
 ![3D Asset Generator Batch – Dashboard Deutsch (Testdaten)](docs/preview-dashboard-de.png)
 
@@ -172,3 +196,18 @@ AssetFoundry/
 ```
 
 Mehr über die Spracharchitektur: [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+
+
+### v1.3.1: Wiederholte Objekte & Characters
+
+Die lokale KI kann mehrere gleichartig beschriebene Objekte vorschlagen (etwa
+mehrere verschneite Tannen). Solche gleich benannten Vorschläge werden anhand
+des sicheren Asset-Dateinamens zu **einem wiederverwendbaren Asset** zusammengefasst.
+Verschieden gestaltete Varianten bitte in der Prüfliste eindeutig benennen.
+
+**Characters** (Menschen, Tiere, humanoide Roboter) werden im Szenen-Inventar
+weiter angezeigt und im Manifest mit Status `excluded` dokumentiert, aber **nicht**
+über FLUX / BiRefNet oder die allgemeine PNG→GLB-Pipeline erzeugt.
+Der PNG-Scanner ignoriert Ordner namens `Characters`. Diese Figuren benötigen
+eine separate Retopologie-/Rigging-Pipeline. Vor dem Freigeben die Kategorien
+kontrollieren: ein falsch als `Props` erkanntes Wesen muss auf `Characters` geändert werden.

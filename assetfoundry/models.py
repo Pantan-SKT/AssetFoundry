@@ -5,6 +5,8 @@ from pathlib import Path
 import json
 import os
 import tempfile
+import time
+import errno
 
 
 @dataclass
@@ -28,8 +30,12 @@ class Settings:
     max_job_seconds: int = 3600
     poll_seconds: float = 3.0
     backup_on_replace: bool = True
+    ollama_model: str = ''  # User-selected local vision model; no cloud fallback.
 
     def validate(self):
+        import re
+        if not isinstance(self.ollama_model, str) or (self.ollama_model and not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,100}', self.ollama_model)):
+            raise ValueError('Ungültiger Name für das lokale Ollama-Modell.')
         if self.language not in ('de', 'en'):
             raise ValueError('Unsupported interface language (de/en).')
         from urllib.parse import urlparse
@@ -59,7 +65,21 @@ def settings_file() -> Path:
     return base / 'settings.json'
 
 
-def atomic_json(path: Path, data: dict):
+def _temporary_windows_lock(exc: OSError) -> bool:
+    """Only sharing/permission errors qualify for bounded rename retries."""
+    return (isinstance(exc, PermissionError) or
+            getattr(exc, 'errno', None) in (errno.EACCES, errno.EPERM) or
+            getattr(exc, 'winerror', None) in (5, 32, 33))
+
+
+def atomic_json(path: Path, data: dict, *, replace_timeout: float = 3.0):
+    """Write a complete JSON snapshot and atomically publish it.
+
+    Windows may temporarily deny an os.replace while an AV/indexer or another
+    reader has the target open. Only the final rename is retried: a failed
+    write never truncates the existing manifest or silently loses state.
+    """
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = None
     try:
@@ -69,7 +89,24 @@ def atomic_json(path: Path, data: dict):
             json.dump(data, f, ensure_ascii=False, indent=2)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        deadline = time.monotonic() + max(0, float(replace_timeout))
+        delay = .06
+        while True:
+            try:
+                os.replace(tmp, path)
+                break
+            except OSError as exc:
+                if not _temporary_windows_lock(exc):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise PermissionError(
+                        f'Konnte {path.name} wegen einer Windows-Dateisperre nicht speichern '
+                        f'(nach {replace_timeout:g} s). Bitte Virenscanner, Zugriffsrechte '
+                        'und parallel geöffnete Dateien prüfen. Der bisherige Stand bleibt erhalten.'
+                    ) from exc
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 1.8, .55)
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
