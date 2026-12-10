@@ -117,6 +117,8 @@ class Job:
     message: str = ''
     started: float = 0
     finished: float = 0
+    active_seconds: float = 0.0
+    session_started: float = 0.0
     history: list = field(default_factory=list)
 
     @classmethod

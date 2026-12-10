@@ -87,6 +87,7 @@ class DashboardTests(unittest.TestCase):
                 self.root=Path(settings.root).resolve()
                 self.store=JobStore(self.root)
                 self.running=False
+            def validate(self, rels): pass
             def start(self, rels, replace=False): seen.append((rels,replace))
         with patch('assetfoundry.dashboard.BatchRunner', FakeRunner):
             self.controller.start_batch(replace=True)

@@ -335,5 +335,15 @@
   "· DESKTOP": "· DESKTOP",
   "Überschreiben bestätigt": "Überschreiben bestätigt",
   "Übersicht": "Übersicht",
-  "übersprungen": "übersprungen"
+  "übersprungen": "übersprungen",
+  "Generiert": "Generiert",
+  "Übersprungen": "Übersprungen",
+  "Offen": "Offen",
+  "Batch mit Fehlern": "Batch mit Fehlern",
+  "Batch fehlgeschlagen": "Batch fehlgeschlagen",
+  "ComfyUI-Server-ID übernommen: ": "ComfyUI-Server-ID übernommen: ",
+  "Batch-Ergebnis: ": "Batch-Ergebnis: ",
+  "erfolgreich": "erfolgreich",
+  "mit Fehlern": "mit Fehlern",
+  "fehlgeschlagen": "fehlgeschlagen"
 }

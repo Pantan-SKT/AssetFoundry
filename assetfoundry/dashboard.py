@@ -16,6 +16,7 @@ import traceback
 from . import __version__
 from .assets import scan
 from .batch import BatchRunner
+from .run_progress import tally, VALID_RESULTS, VALID_OUTCOMES
 from .comfy import ComfyClient
 from .models import Settings, load_settings, save_settings, settings_file
 from .resources import ResourceMonitor, Metrics
@@ -45,6 +46,7 @@ class DashboardController:
         self.last_metrics = Metrics()
         self.recent = deque(maxlen=300)
         self.batch_rels: set[str] = set()
+        self.batch_results: dict[str, str] = {}
         self.batch_started_at = 0.0
         self.batch_finished_at = 0.0
         self.batch_heartbeat_at = 0.0
@@ -109,7 +111,8 @@ class DashboardController:
         RunStore(Path(self.settings.root)).save({
             'started_at': self.batch_started_at, 'ended_at': self.batch_finished_at,
             'heartbeat_at': now, 'outcome': self.batch_outcome,
-            'rels': sorted(self.batch_rels), 'replace': self.replace_mode})
+            'rels': sorted(self.batch_rels), 'replace': self.replace_mode,
+            'results': dict(self.batch_results)})
         self.batch_heartbeat_at = now
         self._last_heartbeat_saved = now
 
@@ -146,6 +149,8 @@ class DashboardController:
                     self.store = store
                     if restore_run:
                         self.batch_rels = set(last_run.get('rels', []))
+                        self.batch_results = {rel: status for rel, status in last_run.get('results', {}).items()
+                                              if rel in self.batch_rels and status in VALID_RESULTS}
                         self.batch_started_at = float(last_run.get('started_at') or 0)
                         self.batch_finished_at = float(last_run.get('ended_at') or 0)
                         self.batch_heartbeat_at = float(last_run.get('heartbeat_at') or 0)
@@ -194,6 +199,13 @@ class DashboardController:
             output.append((a, status, note))
         return output
 
+    @staticmethod
+    def _job_active_seconds(job, now, active):
+        if not job:
+            return 0.0
+        return max(0.0, float(job.active_seconds or 0)) + (
+            max(0.0, now - job.session_started) if active and job.session_started else 0.0)
+
     def snapshot(self, search='', mode='all', page=0, page_size=100):
         page_size = min(max(int(page_size), 1), 200)
         page = max(int(page), 0)
@@ -203,9 +215,7 @@ class DashboardController:
             total = len(self.assets)
             present = sum(a.target.exists() for a in self.assets)
             blocked = sum(a.status == 'gesperrt' for a in self.assets)
-            done = sum(1 for rel in self.batch_rels if self._job(rel)
-                       and self._job(rel).status == 'fertig'
-                       and self._job(rel).finished >= self.batch_started_at)
+            progress = tally(self.batch_results, self.batch_rels)
             metrics = asdict(self.last_metrics)
             now = time.time()
             active = self.running
@@ -236,22 +246,32 @@ class DashboardController:
                                    'selected': a.rel in self.selected, 'has_glb': a.target.exists(),
                                    'size': a.source_size, 'mtime_ns': str(a.source_mtime_ns),
                                    'job_started_at': job_started,
-                                   'job_finished_at': job_finished})
+                                   'job_finished_at': job_finished,
+                               'job_active_seconds': self._job_active_seconds(
+                                   job, now, bool(active and job and job.status in
+                                       ('hochladen', 'vorbereitet', 'eingereicht', 'läuft')
+                                       and job.session_started >= self.batch_started_at)) if job else 0.0,
+                               'job_live': bool(active and job and job.status in
+                                       ('hochladen', 'vorbereitet', 'eingereicht', 'läuft')
+                                       and job.session_started >= self.batch_started_at)})
             active_jobs.sort(key=lambda row: row[0])
             current_rel = active_jobs[0][1] if active_jobs else ''
             current_started = active_jobs[0][0] if active_jobs else 0
+            current_job = self._job(current_rel) if current_rel else None
+            current_active = (self._job_active_seconds(current_job, now, active)
+                              if current_job else 0.0)
             return {'version': __version__, 'settings': asdict(self.settings), 'scanning': self.scanning,
                     'running': active, 'connection': self.connection,
                     'batch': {'started_at': self.batch_started_at, 'ended_at': self.batch_finished_at,
                               'heartbeat_at': self.batch_heartbeat_at, 'elapsed_seconds': int(elapsed),
                               'outcome': ('running' if active else self.batch_outcome),
-                              'current_rel': current_rel, 'current_started_at': current_started},
+                              'current_rel': current_rel, 'current_started_at': current_started,
+                              'current_active_seconds': current_active},
                     'metrics': metrics, 'error': self.last_error,
                     'counts': {'total': total, 'existing': present, 'missing': total-present,
                                'selected': len(self.selected), 'selected_existing': sum(a.target.exists() for a in self.assets if a.rel in self.selected),
                                'selected_missing': sum(not a.target.exists() for a in self.assets if a.rel in self.selected), 'blocked': blocked,
-                               'batch_total': len(self.batch_rels), 'batch_done': done,
-                               'filtered': len(matches)},
+                               **progress, 'filtered': len(matches)},
                     'assets': asset_rows,
                     'page': page, 'page_size': page_size,
                     'logs': list(self.recent)[-90:]}
@@ -374,15 +394,31 @@ class DashboardController:
         return {'accepted': True}
 
     def _notify(self, kind, message):
-        if kind != 'exception':
+        if not kind.startswith('result_') and kind not in ('exception', 'finished'):
             self.log(message, 'error' if kind == 'error' else 'info')
+        if kind == 'finished':
+            labels = {'completed': 'erfolgreich', 'partial': 'mit Fehlern',
+                      'failed': 'fehlgeschlagen', 'paused': 'pausiert'}
+            self.log('Batch-Ergebnis: ' + labels.get(message, message),
+                     'error' if message in ('partial', 'failed') else 'info')
         if kind == 'exception':
             self._save_exception(message)
             return
+        if kind.startswith('result_') and kind[7:] in VALID_RESULTS:
+            with self.lock:
+                if message in self.batch_rels:
+                    self.batch_results[message] = kind[7:]
+                    try:
+                        self._save_run()
+                    except OSError as exc:
+                        self.log('Batch-Zeitdatei: ' + str(exc), 'error')
+            return
         if kind == 'finished':
             with self.lock:
+                # Older clients may still send a human-readable message.
                 self.batch_finished_at = time.time()
-                self.batch_outcome = 'paused' if self.runner and self.runner.stop.is_set() else 'completed'
+                self.batch_outcome = (message if message in VALID_OUTCOMES else
+                                      'paused' if self.runner and self.runner.stop.is_set() else 'completed')
                 try:
                     self._save_run(self.batch_finished_at)
                 except OSError as exc:
@@ -408,17 +444,39 @@ class DashboardController:
             if not rels:
                 raise ValueError('Bitte Assets auswählen.')
             runner = BatchRunner(Settings(**asdict(self.settings)), self._notify)
-            runner.start(rels, replace=replace)
+            last_run_path = RunStore(Path(self.settings.root)).path
+            previous_file = last_run_path.read_bytes() if last_run_path.is_file() else None
+            previous = (self.runner, self.batch_rels, self.batch_results,
+                        self.batch_started_at, self.batch_finished_at,
+                        self.batch_outcome, self.replace_mode)
+            # State must be ready before the worker can emit even one callback.
             self.runner = runner
             self.batch_rels = set(rels)
+            self.batch_results = {}
             self.batch_started_at = time.time()
             self.batch_finished_at = 0.0
             self.batch_outcome = 'running'
             self.replace_mode = replace
             try:
+                # Validate first, before saving the run state, to leave older
+                # data untouched when the workflow/configuration is invalid.
+                runner.validate(rels)
                 self._save_run(self.batch_started_at)
-            except OSError as exc:
-                self.log('Batch-Zeitdatei konnte nicht gespeichert werden: ' + str(exc), 'error')
+                runner.start(rels, replace=replace)
+            except Exception:
+                (self.runner, self.batch_rels, self.batch_results,
+                 self.batch_started_at, self.batch_finished_at,
+                 self.batch_outcome, self.replace_mode) = previous
+                from .models import atomic_json
+                try:
+                    if previous_file is None:
+                        last_run_path.unlink(missing_ok=True)
+                    else:
+                        import json
+                        atomic_json(last_run_path, json.loads(previous_file))
+                except (OSError, ValueError):
+                    self.log('Vorherige Laufzeit-Datei konnte nicht wiederhergestellt werden.', 'error')
+                raise
         self.log(f'Batch gestartet: {len(rels)} ausgewählt · ' + ('Überschreiben bestätigt' if replace else 'Bestehende GLBs überspringen'))
         return {'accepted': True}
 

@@ -82,6 +82,8 @@ class RunStore:
             raise ValueError('Unbekannte oder beschädigte Batch-Zeitdatei.')
         if not isinstance(raw.get('rels', []), list):
             raise ValueError('Beschädigte Batch-Assetliste.')
+        if not isinstance(raw.get('results', {}), dict):
+            raise ValueError('Beschädigte Batch-Ergebnisse.')
         return raw
 
     def save(self, data: dict):

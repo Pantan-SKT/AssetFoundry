@@ -1,4 +1,4 @@
-# 3D Asset Generator Batch 1.2.0
+# 3D Asset Generator Batch 1.2.1
 
 **Deutsch | [English README](README_EN.md)** · **AssetFoundry** (interner Projekt-/Paketname) · Eigenständige, modulare Windows-Anwendung mit modernem, lokalem Desktop-Dashboard für **PNG → GLB** über **ComfyUI**.
 
@@ -12,13 +12,27 @@
 
 > **Status:** Testversion. Scanner, Auftragssteuerung, HTTP-Verbindung, Recovery, Dateischutz und lokale Dashboard-API sind offline getestet. **Ein realer 3D-Lauf auf deiner GPU steht noch aus**, da dein eigener ComfyUI-API-Workflow und die Modelle nicht im Repository liegen.
 
+## Neu in 1.2.1 – Stabilität und Batch-Ergebnisse
+
+- **Korrekte Batch-Endzustände:** `completed`, `partial`, `failed`, `paused` statt irreführender Erfolgsmeldung bei Abbruch.
+- **Korrigierter Schnellstart:** Run-Metadaten werden vor dem Worker initialisiert; fehlgeschlagene Starts stellen vorherige Metadaten wieder her.
+- **Nachvollziehbarer Fortschritt:** generierte, übersprungene, fehlgeschlagene und offene Assets werden separat gezählt und in `last-run.json` gespeichert. Eine übersprungene GLB zählt als bearbeitet.
+- **Aktive Einzeljob-Zeit:** Unterbrechungszeiten zwischen Sitzungen werden nicht mehr als Rechenzeit gezählt.
+- **Kein scheinbarer Erfolg bei defekten Bestands-GLBs:** bewusstes Überschreiben bleibt erforderlich.
+- **Verbesserte ComfyUI-Fehlerdiagnose:** bei gültiger abweichender Prompt-ID wird die bestätigte Server-ID vor der History-Abfrage dauerhaft gespeichert; bei unklarer Antwort erfolgt weiterhin kein Blind-Retry.
+- **Windows-GitHub-Actions-Matrix** ergänzt und neue Regressionstests hinzugefügt.
+
+**75 Offline-Tests bestanden.** Ein echter ComfyUI-/NVIDIA-Lauf und die spätere Blender-/Low-Poly-/Quad-Pipeline können erst mit den konkreten Modellen/Workflow- und Hardwaredaten validiert werden und **sind nicht Teil dieses Sicherheitsupdates**.
+
+Weitere Details: [Updateplan 1.2.1](docs/UPDATEPLAN_1_2_1.md).
+
 ## Sprachen / Languages
 
 Über das Dropdown **oben rechts** oder unter **System & Leistung → Oberflächensprache** zwischen **Deutsch** und **English** umschalten. Die Änderung wirkt ohne Neustart und wird unter `%LOCALAPPDATA%\AssetFoundry\settings.json` im Feld `language` (`de` oder `en`) gespeichert. Ein Wechsel ist auch während eines aktiven Batches möglich und verändert keine GPU-/CPU-/RAM-Einstellungen und keine Jobs.
 
 Übersetzt werden Seiten, Schaltflächen, Tooltips, Dialoge, Tabellenstatus und die bekannten Programmmeldungen. **Originale ComfyUI-Fehler, Dateinamen und Diagnose-Rohdaten bleiben unverändert**, damit sie für die Fehleranalyse aussagekräftig sind. Der Diagnose-Dump wird weiterhin nicht übersetzt; vollständige Pfade können sensible Informationen enthalten.
 
-Der sichtbare Programmname ist ab 1.2.0 **3D Asset Generator Batch**. `AssetFoundry` bleibt der technische Paket-, Installations- und Konfigurationsname. **Keine Migration der Benutzerdaten erforderlich.**
+Der sichtbare Programmname ist ab 1.2.1 **3D Asset Generator Batch**. `AssetFoundry` bleibt der technische Paket-, Installations- und Konfigurationsname. **Keine Migration der Benutzerdaten erforderlich.**
 
 ## Schnellstart auf Windows
 
@@ -48,7 +62,7 @@ D:\Assets\
 
 - Rekursiver PNG-Scanner (`.png`, `.PNG`), eindeutige Zielzuordnung **gleicher Ordner + Basisname + GLB**.
 - Schnelle, such- und filterbare **Asset-Bibliothek mit kleinen PNG-Thumbnails direkt in jeder Tabellenzeile**, Auswahl und grosser PNG-Vorschau. Die Miniaturen behalten transparente Hintergründe, werden nur für sichtbare Zeilen geladen und im Speicher begrenzt zwischengespeichert. Für volle Thumbnail-Unterstützung wird **Pillow** beim ersten Start mitinstalliert (`Extras_Installieren.bat` bei Bedarf erneut ausführen). Gut sichtbare **„Alle abwählen“**-Schaltfläche setzt die gesamte Auswahl zurück, auch über Seiten und Filter hinweg.
-- **Laufzeitanzeige in HH:MM:SS:** Batch-Laufzeit im Dashboard und Asset-Tab; Dauer des aktuellen ComfyUI-Auftrags sowie Einzelzeiten pro Asset. Abgeschlossene Zeiten bleiben stehen, laufende Werte aktualisieren sich sekündlich.
+- **Laufzeitanzeige in HH:MM:SS:** Batch-Gesamtlaufzeit im Dashboard und Asset-Tab; aktive Zeit des aktuellen ComfyUI-Auftrags sowie Einzelzeiten pro Asset (ohne Offline-Pausen). Abgeschlossene Zeiten bleiben stehen, laufende Werte aktualisieren sich sekündlich.
 - **Fehler- & Diagnose-Dump** direkt aus der Asset-Bibliothek und dem Protokoll als ZIP exportieren: Systeminformationen, Status, Jobs, Prompt-IDs, Logs und ComfyUI-Fehler. Keine PNGs, GLBs oder Workflow-JSON. Standardmässig werden absolute Pfade verdeckt; relative Dateinamen können enthalten sein.
 - Batch-Verarbeitung über die **lokale ComfyUI-API**, mit konfigurierbaren Bild-/Export-Nodes und GLB-Zuordnung aus der History.
 - Vorhandene GLB **überspringen** oder nur für ausdrücklich ausgewählte Assets **nach Rückfrage überschreiben**.
@@ -93,11 +107,11 @@ Das Repository enthält `.gitignore`, `.gitattributes`, `pyproject.toml`, GitHub
 
 **Kein Lizenzvertrag ist vorgegeben:** Entscheide vor einer Veröffentlichung, ob das Repository privat bleiben soll und welche Lizenz gegebenenfalls gewünscht ist. Die fehlende Lizenzdatei erteilt keine allgemeinen Nutzungsrechte an Dritte.
 
-### Update auf 1.2.0
+### Update auf 1.2.1
 
 Zuerst den laufenden Batch nach dem aktuellen Auftrag pausieren und **AssetFoundry schliessen**. Danach die neuen Programmdateien in den bisherigen Projektordner kopieren. Eigene `workflows/API.json` und deine ausgewählten Asset-Ordner **nicht überschreiben/löschen**. Einstellungen bleiben im Benutzerprofil (`%LOCALAPPDATA%\AssetFoundry\settings.json`); Jobzustand und Backups bleiben im Asset-Verzeichnis unter `.assetfoundry/` erhalten. Beim ersten Start prüft `Start.bat` erneut die optionalen Pakete für Miniaturansichten. Sind sie bereits installiert, ist keine erneute Installation erforderlich. Bestehende Laufzeitdaten und Einstellungen bleiben bestehen.
 
-### Neu in Version 1.2.0
+### Neu in Version 1.2.1
 
 - Deutscher und englischer Sprachkatalog unter `assetfoundry/frontend/locales/` ohne Drittanbieter-Übersetzungsdienste.
 - Sprachumschaltung im Header und auf der Einstellungsseite, ohne laufende Jobs zu beeinflussen.

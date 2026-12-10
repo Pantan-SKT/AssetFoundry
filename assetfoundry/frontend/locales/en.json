@@ -136,7 +136,7 @@
   "Enthält Jobstatus, Fehlermeldungen, Systemdaten und Logs – keine PNGs, GLBs oder Workflow-JSON. Dateinamen können in Fehlertexten stehen. Bitte ZIP vor dem Teilen prüfen.": "Includes job status, errors, system information and logs – no PNGs, GLBs or workflow JSON. Filenames may appear in error messages. Review the ZIP before sharing.",
   "Fehlende GLB": "Missing GLB",
   "Fehlende auswählen": "Select missing",
-  "Fehler": "Errors",
+  "Fehler": "Failed",
   "Fehler- & Diagnose-Dump": "Error & diagnostics dump",
   "Fehler- & Diagnose-Dump erstellen": "Create error & diagnostics dump",
   "Fehler- & Diagnose-Dump wird heruntergeladen.": "Error & diagnostics dump is downloading.",
@@ -335,5 +335,15 @@
   "· DESKTOP": "· DESKTOP",
   "Überschreiben bestätigt": "Overwrite confirmed",
   "Übersicht": "Overview",
-  "übersprungen": "skipped"
+  "übersprungen": "skipped",
+  "Generiert": "Generated",
+  "Übersprungen": "Skipped",
+  "Offen": "Pending",
+  "Batch mit Fehlern": "Batch with errors",
+  "Batch fehlgeschlagen": "Batch failed",
+  "ComfyUI-Server-ID übernommen: ": "ComfyUI server ID adopted: ",
+  "Batch-Ergebnis: ": "Batch result: ",
+  "erfolgreich": "completed",
+  "mit Fehlern": "with errors",
+  "fehlgeschlagen": "failed"
 }

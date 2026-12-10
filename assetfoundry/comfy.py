@@ -2,6 +2,7 @@
 from __future__ import annotations
 import contextlib
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -90,10 +91,14 @@ class ComfyClient:
             raise UncertainSubmission(str(exc)) from None
         except (ValueError, OSError) as exc:
             raise UncertainSubmission('Auftragsantwort unklar: ' + str(exc)) from None
-        if not isinstance(answer, dict) or not answer.get('prompt_id'):
-            raise UncertainSubmission('ComfyUI-Antwort ohne prompt_id; bitte Auftrag prüfen.')
-        if str(answer['prompt_id']) != prompt_id:
-            raise UncertainSubmission('ComfyUI bestätigte eine andere Auftrags-ID.')
+        if not isinstance(answer, dict) or not isinstance(answer.get('prompt_id'), str):
+            raise UncertainSubmission('ComfyUI-Antwort ohne gültige prompt_id; bitte Auftrag prüfen.')
+        remote_id = answer['prompt_id']
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', remote_id):
+            raise UncertainSubmission('ComfyUI meldete eine ungültige Auftrags-ID; bitte Auftrag prüfen.')
+        # Some older ComfyUI builds ignore the supplied prompt_id and return
+        # their own. The caller must persist this confirmed ID *before* polling.
+        # A lost/unclear POST response still NEVER triggers an automatic retry.
         return answer
 
     def history(self, prompt_id: str) -> dict | None:

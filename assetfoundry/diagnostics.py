@@ -20,6 +20,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from . import __version__
 from .models import settings_file
+from .run_progress import tally
 
 # Diagnostic archives must not grow with asset count. This limit is large
 # enough for actionable reports without processing arbitrarily big libraries.
@@ -85,6 +86,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
             'assets_selected_at_start': len(controller.batch_rels),
             'current_selection_count': selection,
             'overwrite': controller.replace_mode,
+            'progress': tally(controller.batch_results, controller.batch_rels),
         }
         store = controller.store
         if root and controller.runner and controller.runner.root == Path(root).resolve():

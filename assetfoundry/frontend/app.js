@@ -15,6 +15,7 @@
   }
   if (!token) { document.body.innerHTML = '<div style="padding:3rem;color:#fff">'+t('Bitte AssetFoundry über Start.bat starten.')+'</div>'; return; }
   let page = 'dashboard', search = '', filter = 'all', currentPage = 0, state = null;
+  let stateReceivedAt = 0;
   let loading = false, settingsDirty = false, settingsLoaded = false, workflowLoaded = false;
   let previewRel = '', previewUrl = '', workflowInfo = null, modalResolve = null;
 
@@ -183,20 +184,18 @@
     const now = Date.now()/1000;
     const end = batch.ended_at || (state.running ? now : batch.heartbeat_at);
     const duration = hasRun ? Math.max(0, end - batch.started_at) : -1;
+    const liveAge = state.running ? Math.max(0, now - stateReceivedAt) : 0;
     setText('batchElapsed', formatElapsed(duration));
     setText('dashElapsed', formatElapsed(duration));
-    setText('batchTimerLabel', t(state.running ? 'Batch läuft seit' : hasRun ? (batch.outcome === 'paused' ? 'Pausierter Batch' : batch.outcome === 'running' ? 'Unterbrochener Batch' : 'Letzter Batch') : 'Noch kein Batch'));
+    const outcomeLabel = {paused:'Pausierter Batch', running:'Unterbrochener Batch', partial:'Batch mit Fehlern', failed:'Batch fehlgeschlagen', completed:'Letzter Batch'};
+    setText('batchTimerLabel', t(state.running ? 'Batch läuft seit' : hasRun ? (outcomeLabel[batch.outcome] || 'Letzter Batch') : 'Noch kein Batch'));
     document.querySelector('.batch-timing-strip')?.classList.toggle('is-running', !!state.running);
-    const job = (state.assets || []).find(x => x.rel === batch.current_rel);
-    const start = batch.current_started_at || job?.job_started_at || 0;
-    setText('jobElapsed', start ? formatElapsed(Math.max(0, (job?.job_finished_at || now) - start)) : '—');
+    setText('jobElapsed', batch.current_rel ? formatElapsed((batch.current_active_seconds || 0) + liveAge) : '—');
     setText('jobElapsedName', batch.current_rel ? batch.current_rel.split('/').pop() : t(state.running ? 'Warte auf nächsten Job / Ressourcen' : 'Kein Auftrag aktiv'));
     const preview = (state.assets || []).find(x => x.rel === previewRel);
-    setText('previewElapsed', preview?.job_started_at ? formatElapsed(Math.max(0, (preview.job_finished_at || (state.running ? now : batch.ended_at || batch.heartbeat_at || now)) - preview.job_started_at)) : '—');
-    document.querySelectorAll('[data-job-start]').forEach(el => {
-      const started = Number(el.dataset.jobStart), finished = Number(el.dataset.jobEnd);
-      const until = finished || (state.running ? now : batch.ended_at || batch.heartbeat_at || now);
-      el.textContent = started ? formatElapsed(Math.max(0, until - started)) : '—';
+    setText('previewElapsed', preview ? formatElapsed((preview.job_active_seconds || 0) + (preview.job_live ? liveAge : 0)) : '—');
+    document.querySelectorAll('[data-job-active]').forEach(el => {
+      el.textContent = formatElapsed(Number(el.dataset.jobActive) + (el.dataset.jobLive === 'true' ? liveAge : 0));
     });
   }
   const fmtSize = bytes => bytes > 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : (bytes / 1024).toFixed(0) + ' KB';
@@ -208,6 +207,7 @@
   }
   function render(stateData) {
     state = stateData;
+    stateReceivedAt = Date.now()/1000;
     if (!previewRel) setText('previewMeta', t('Wähle ein PNG aus, um Details anzuzeigen.'));
     if (!workflowInfo && !$('workflowPath').value.trim()) {
       setText('workflowSummary', t('Noch kein Workflow eingelesen.'));
@@ -226,6 +226,12 @@
     $('pipeRunStatus').innerHTML = state.running ? '●' : '–';
     ['pipeRootStatus','pipeWorkflowStatus','pipeRunStatus'].forEach((id, i) => $(id).classList.toggle('good', i === 0 ? !!s.root : i === 1 ? !!s.workflow_path : state.running));
     setText('batchProgressText', c.batch_done + ' / ' + c.batch_total);
+    setText('batchProgressDetails', [
+      `${t('Generiert')}: ${c.batch_generated || 0}`,
+      `${t('Übersprungen')}: ${c.batch_skipped || 0}`,
+      `${t('Fehler')}: ${c.batch_failed || 0}`,
+      `${t('Offen')}: ${c.batch_pending || 0}`
+    ].join(' · '));
     $('batchProgress').style.width = (c.batch_total ? Math.min(100, c.batch_done * 100 / c.batch_total) : 0) + '%';
     conn(state.connection);
     if (!settingsDirty) loadSettingsToForm(s);
@@ -269,7 +275,7 @@
             <span class="asset-file-details"><span class="asset-file-name">${esc(name)}</span><span class="file-subtitle">${esc(folder)}</span></span>
           </div></td>
           <td><span class="status-pill ${statusClass(a.status)}">${esc(t(a.status))}</span></td>
-          <td>${esc(fmtSize(a.size))}</td><td class="time-cell mono-time" data-job-start="${Number(a.job_started_at)||0}" data-job-end="${Number(a.job_finished_at)||0}">—</td><td>${ICON('i-chevron')}</td></tr>`;
+          <td>${esc(fmtSize(a.size))}</td><td class="time-cell mono-time" data-job-active="${Number(a.job_active_seconds)||0}" data-job-live="${Boolean(a.job_live)}">—</td><td>${ICON('i-chevron')}</td></tr>`;
       }).join('');
     }
     connectVisibleThumbnails();

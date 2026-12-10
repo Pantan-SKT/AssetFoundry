@@ -225,6 +225,7 @@ class FakeComfy:
         self.prompt_id=None
         self.mode='success'
         self.submit_calls=0
+        self.server_assigns_id=False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -271,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             obj=json.loads(content)
             fake.requests.append('prompt')
             fake.submit_calls += 1
-            fake.prompt_id=obj['prompt_id']
+            fake.prompt_id=('server-created-12345678' if fake.server_assigns_id else obj['prompt_id'])
             if obj['prompt']['1']['inputs']['image']!='test.png':
                 return self.json_answer({'error':'no injected image'},400)
             return self.json_answer({'prompt_id':fake.prompt_id,'number':1})
@@ -314,6 +315,14 @@ class TestIntegration(unittest.TestCase):
         target=self.root/'asset'/'baum.glb'
         self.assertTrue(validate_glb(target))
         self.assertEqual(self.fake.requests,['upload','prompt'])
+        self.assertEqual(b.store.jobs['asset/baum.png'].status,'fertig')
+
+    def test_legacy_server_assigned_prompt_id_is_saved_before_lookup(self):
+        self.fake.server_assigns_id=True
+        b=self.run_batch()
+        self.assertEqual(self.fake.submit_calls,1)
+        self.assertEqual(b.store.jobs['asset/baum.png'].prompt_id, 'server-created-12345678')
+        self.assertEqual(JobStore(self.root).jobs['asset/baum.png'].prompt_id, 'server-created-12345678')
         self.assertEqual(b.store.jobs['asset/baum.png'].status,'fertig')
 
     def test_existing_skip_and_opt_in_replace_backup(self):

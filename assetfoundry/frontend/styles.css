@@ -61,3 +61,6 @@
 
 .brand-word strong{white-space:normal!important;max-width:154px;font-size:15px!important;line-height:1.16}
 .brand-word strong span{display:block}
+
+/* Batch results remain explicit even after a restart or a skipped asset. */
+.batch-breakdown{font-size:11px;color:#9daec9;line-height:1.7;margin-top:4px;margin-bottom:5px;overflow-wrap:anywhere}

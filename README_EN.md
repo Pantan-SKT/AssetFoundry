@@ -1,4 +1,4 @@
-# 3D Asset Generator Batch 1.2.0
+# 3D Asset Generator Batch 1.2.1
 
 **Language: [Deutsch](README.md) | English**
 
@@ -9,6 +9,12 @@ Formerly displayed as *AssetFoundry*; **AssetFoundry remains the internal projec
 *Screenshots use synthetic test data, not a live GPU generation run.*
 
 A modular, local-first Windows application for processing PNG images recursively through a ComfyUI API workflow and saving generated GLB files alongside each source PNG. No cloud account or API key is needed.
+
+## Version 1.2.1 – batch integrity update
+
+This release fixes misleading success statuses after failures, an early-finish race, counting skipped GLBs as completed work, and elapsed job times across offline/resume gaps. The dashboard now reports generated/skipped/failed/pending results separately and persists those run results. Invalid existing GLBs are no longer silently counted as successful skips. A valid server-assigned ComfyUI prompt ID is persisted before polling when it differs from the client ID; unclear submissions are never blindly retried. The GitHub Actions matrix now includes Windows. **75 offline tests passed.**
+
+The real NVIDIA/ComfyUI/Blender production pipeline remains unverified and Blender retopology/parallel GPU jobs are not activated by this release. See [update plan](docs/UPDATEPLAN_1_2_1.md).
 
 ## Quick start (Windows)
 

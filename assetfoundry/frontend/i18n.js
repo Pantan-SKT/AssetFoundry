@@ -85,10 +85,15 @@ window.AF_I18N = (() => {
       'Cooldown zwischen Generierungen: ', 'Batch abgebrochen: ',
       'Scan fehlgeschlagen: ', 'Dateikonflikt bei ',
       'ComfyUI-Abfrage fehlgeschlagen; versuche erneut: ',
+      'ComfyUI-Server-ID übernommen: ',
+      'Batch-Ergebnis: ',
       'Laufzeit-Metadaten konnten nicht gespeichert werden: '
     ];
     for (const prefix of prefixes) {
-      if (message.startsWith(prefix)) return translate(prefix)+message.slice(prefix.length);
+      if (message.startsWith(prefix)) {
+        const remainder = message.slice(prefix.length);
+        return translate(prefix) + (prefix === 'Batch-Ergebnis: ' ? translate(remainder) : remainder);
+      }
     }
     return message;
   }
