@@ -114,6 +114,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._send(body, mime)
             if p == '/api/optimizer/state':
                 return self._send({'ok': True, **c.optimizer_status()})
+            if p == '/api/decomposer/state':
+                return self._send({'ok': True, **c.decomposer_status(q.get('id', [''])[0])})
+            if p == '/api/decomposer/thumbnail':
+                body, mime = c.decomposer_image(q.get('id', [''])[0], q.get('slug', [''])[0])
+                return self._send(body, mime)
             if p == '/api/scene/state':
                 return self._send({'ok': True, **c.scene_status(q.get('id', [''])[0])})
             if p == '/api/workflow':
@@ -190,6 +195,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = c.optimizer_start(data.get('rels'), data.get('options', {}), data.get('confirm_retry', False))
             elif p == '/api/optimizer/pause':
                 result = c.optimizer_pause()
+            elif p == '/api/decomposer/suggest':
+                result = c.decomposer_suggest(data)
+            elif p == '/api/decomposer/prepare':
+                result = c.decomposer_prepare(data)
+            elif p == '/api/decomposer/start':
+                result = c.decomposer_start(data.get('id', ''), data.get('kontext_path', ''), data.get('background_path', ''))
+            elif p == '/api/decomposer/reset':
+                result = c.decomposer_reset(data.get('id', ''), data.get('slug', ''), data.get('confirmed'))
+            elif p == '/api/decomposer/pause':
+                result = c.decomposer_pause()
             elif p == '/api/scene/suggest':
                 result = c.scene_suggest(data)
             elif p == '/api/scene/prepare':
@@ -212,7 +227,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = c.diagnostics(include_paths=data.get('include_paths', False))
                 return self._send(body, 'application/zip', download='AssetFoundry-Diagnose-' + time.strftime('%Y%m%d-%H%M%S') + '.zip')
             elif p == '/api/quit':
-                if c.running or c.scene_running or c.optimizer_running:
+                if c.running or c.scene_running or c.optimizer_running or c.decomposer_running:
                     raise RuntimeError('Laufende Verarbeitung: zuerst pausieren und abschliessen lassen.')
                 c.close()
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

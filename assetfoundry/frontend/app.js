@@ -151,7 +151,7 @@
     try { const r = await request(path, obj); if (message) notify(message); await loadState(); return r; }
     catch (e) { notify(e.message, true); throw e; }
   }
-  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', assets:'Asset-Bibliothek', optimizer:'Blender Optimizer', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
+  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', decomposer:'Asset Decomposer', assets:'Asset-Bibliothek', optimizer:'Blender Optimizer', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
   const L = key => t(labels[key] || key);
   function navigate(next) {
     page = next;
@@ -161,6 +161,7 @@
     if (next === 'workflow') inspectWorkflow(true);
     if (next === 'scenes') {if (!sceneModelsLoaded) sceneFetchModels();loadSceneStatus();}
     if (next === 'optimizer') loadOptimizer();
+    if (next === 'decomposer') {decLoadModels();decLoadStatus();}
     if (next === 'assets') setTimeout(() => $('assetSearch').focus(), 60);
     loadState();
     window.scrollTo({top:0, behavior:'smooth'});
@@ -516,6 +517,7 @@
       $('crumb').textContent=L(page);
       if (state) {state.settings.language=next; render(state);}
       if (page === 'scenes') {renderSceneDraft(); loadSceneStatus();}
+      if (page === 'decomposer') {decRenderDraft(); decLoadStatus();}
       if (workflowInfo) {
         setText('workflowSummary', `${workflowInfo.nodes} ${t('Nodes erkannt')} · ${workflowInfo.images.length} ${t('Bild-Eingänge')} · ${workflowInfo.outputs.length} ${t('mögliche GLB-Exporte')}`);
         setText('workflowState', t('Workflow analysiert'));
@@ -967,6 +969,146 @@
     catch(e){notify(e.message,true);}
   };
   setInterval(()=>{if(page==='optimizer'&&!optBusy)loadOptimizer();},3500);
+  // v1.5 Asset Decomposer: 2D orchestration is real; 3D rigging remains a quality-gated future stage.
+  let decRootValue='', decDraft=[], decId='', decBusy=false, decModelsLoaded=false, decFetching=false, decThumbnailUrls=[], decTime=null;
+  const decT = phrase => t(phrase);
+  function decReadDraft(){
+    return decDraft.map(part=>({name:part.name.trim(),role:part.role,detail:part.detail.trim(),anchor:part.anchor}));
+  }
+  function decRenderDraft(){
+    const host=$('decDraft');host.replaceChildren();
+    $('decDraftCount').textContent=decDraft.length+' '+decT('Teile');
+    const roles=['core','attachment','structure','detail'];
+    const anchors=['root','head','neck','chest','back','waist','left_shoulder','right_shoulder','left_hand','right_hand','left_leg','right_leg','roof','wall','front','rear','side','ground'];
+    decDraft.forEach((part,index)=>{
+      const row=document.createElement('div');row.className='scene-draft-item';
+      const top=document.createElement('div');top.className='decomposer-draft-top';
+      const name=document.createElement('input');name.value=part.name;name.placeholder=decT('Name');name.maxLength=90;
+      name.oninput=e=>part.name=e.target.value;
+      const role=document.createElement('select');roles.forEach(value=>role.add(new Option(value,value)));
+      role.value=part.role;role.onchange=e=>part.role=e.target.value;
+      const anchor=document.createElement('select');anchors.forEach(value=>anchor.add(new Option(value,value)));
+      anchor.value=part.anchor;anchor.onchange=e=>part.anchor=e.target.value;
+      const del=document.createElement('button');del.type='button';del.textContent='×';del.title=decT('Entfernen');
+      del.onclick=()=>{decDraft.splice(index,1);decRenderDraft();};
+      top.append(name,role,anchor,del);
+      const detail=document.createElement('textarea');detail.value=part.detail;detail.placeholder=decT('Visuelle Merkmale');detail.rows=2;
+      detail.oninput=e=>part.detail=e.target.value;
+      row.append(top,detail);host.append(row);
+    });
+    if(!decDraft.length){const p=document.createElement('p');p.className='hint-text';p.textContent=decT('Noch keine Bauteile erkannt.');host.append(p);}
+  }
+  function decFields(){
+    return {source_path:$('decSource').value.trim(),reference_path:$('decReference').value.trim(),
+      name:$('decName').value.trim(),mode:$('decMode').value,model:$('decModel').value,auto_3d:$('decAuto3d').checked};
+  }
+  function decSetBusy(value){
+    decBusy=value;['decDetect','decAuto','decPrepare','decAdd'].forEach(id=>$(id).disabled=value);
+  }
+  async function decLoadModels(){
+    if(decModelsLoaded)return;
+    try{
+      const data=await request('/api/ollama/models');
+      const sel=$('decModel');sel.replaceChildren();sel.add(new Option(decT('Vision-Modell wählen'),''));
+      (data.models||[]).forEach(m=>sel.add(new Option(m.name+(m.vision_hint?' · Vision':''),m.name)));
+      sel.value=data.selected || (data.models||[]).find(m=>m.vision_hint)?.name || '';
+      decModelsLoaded=true;
+    }catch(e){notify(e.message,true);}
+  }
+  async function decChoose(which){
+    try{
+      const result=await request('/api/choose-scene',{});
+      if(result.path){$(which).value=result.path;
+        if(which==='decSource'&&!$('decName').value.trim())$('decName').value=result.path.split(/[\\/]/).pop().replace(/\.[^.]+$/,'').replace(/[-_]/g,' ').slice(0,90);
+      }
+    }catch(e){notify(e.message,true);}
+  }
+  $('decBrowse').onclick=()=>decChoose('decSource');
+  $('decReferenceBrowse').onclick=()=>decChoose('decReference');
+  $('decAdd').onclick=()=>{if(decDraft.length>=36)return notify(decT('Maximal 36 Bauteile.'),true);
+    decDraft.push({name:'',role:'attachment',detail:'',anchor:'root'});decRenderDraft();};
+  async function decDetect(){
+    const data=decFields();if(!data.source_path||!data.model)throw new Error(decT('Bitte Bild und lokales Vision-Modell wählen.'));
+    const result=await request('/api/decomposer/suggest',data);
+    decDraft=result.parts;decRenderDraft();return result;
+  }
+  async function decPrepare(start){
+    const payload={...decFields(),parts:decReadDraft()};
+    const created=await request('/api/decomposer/prepare',payload);
+    decId=created.project.id;
+    if(start)await request('/api/decomposer/start',{id:decId});
+    await decLoadStatus();return created;
+  }
+  $('decDetect').onclick=async()=>{decSetBusy(true);try{await decDetect();notify(decT('Bauteilvorschläge geladen.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
+  $('decAuto').onclick=async()=>{decSetBusy(true);try{await decDetect();await decPrepare(true);notify(decT('Automatische 2D-Produktion gestartet.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
+  $('decPrepare').onclick=async()=>{decSetBusy(true);try{await decPrepare(true);notify(decT('2D-Produktion gestartet.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
+  $('decSaved').onchange=e=>{decId=e.target.value;decLoadStatus();};
+  $('decRefresh').onclick=()=>decLoadStatus();
+  $('decStartSaved').onclick=async()=>{try{await request('/api/decomposer/start',{id:decId});notify(decT('2D-Produktion gestartet.'));await decLoadStatus();}catch(e){notify(e.message,true);}};
+  $('decPause').onclick=async()=>{try{await request('/api/decomposer/pause',{});await decLoadStatus();}catch(e){notify(e.message,true);}};
+  async function decLoadImage(el,id,slug){
+    try{
+      const response=await request('/api/decomposer/thumbnail?'+new URLSearchParams({id,slug}));
+      const blob=await response.blob();
+      if(blob.type!=='image/png'||blob.size>3*1024*1024)throw new Error('image unavailable');
+      const url=URL.createObjectURL(blob);decThumbnailUrls.push(url);
+      if(el.isConnected){el.src=url;el.hidden=false;}
+      else URL.revokeObjectURL(url);
+    }catch(_){ /* Keep the row's text status; image is optional. */ }
+  }
+  async function decLoadStatus(){
+    if(decFetching||!state?.settings?.root)return;
+    decFetching=true;
+    try{
+      if(decRootValue!==state.settings.root){decRootValue=state.settings.root;decId='';}
+      $('decRoot').textContent=state.settings.root;
+      let data=await request('/api/decomposer/state'+(decId?'?'+new URLSearchParams({id:decId}):''));
+      if(!decId&&data.projects?.length){decId=data.projects[data.projects.length-1].id;
+        data=await request('/api/decomposer/state?'+new URLSearchParams({id:decId}));}
+      const select=$('decSaved');select.replaceChildren();select.add(new Option(decT('Projekt wählen'),''));
+      (data.projects||[]).forEach(project=>select.add(new Option(project.name+' · '+project.done+'/'+project.parts,project.id)));
+      select.value=decId;
+      const m=data.project;
+      $('decRunStatus').textContent=data.worker_error||(m?(m.state+' · GLB: '+(m['3d_state']||'manual')):decT('Bereit'));
+      $('decStartSaved').disabled=!m||data.running||!m.items.some(x=>['pending','running'].includes(x.status));
+      $('decPause').disabled=!data.running;
+      $('decProgress').textContent=m?m.items.filter(i=>i.status==='done').length+' / '+m.items.length+' '+decT('Teile fertig'):'0 / 0';
+      decTime=m?{snapshot:sceneTimeSnapshot(m, data.running && data.active_id===m.id, data.server_time),checked:Date.now()}:null;
+      $('decCapabilities').textContent=m?.mode==='character'?
+        decT('Anatomische Regionen als Metadaten; Basiskörper-PNG geschützt. Nahtlose Mesh-Retopologie, Rigging, Skinning und 3D-Montage noch nicht implementiert.'):
+        decT('Bauteil-PNGs in Assets/Decomposed. Assembly enthält nur Anker-Namen, keine tatsächlichen 3D-Positionen.');
+      decThumbnailUrls.forEach(u=>URL.revokeObjectURL(u));decThumbnailUrls=[];
+      const host=$('decParts');host.replaceChildren();
+      (m?.items||[]).forEach(p=>{
+        const row=document.createElement('div');row.className='decomposer-part';
+        const thumb=document.createElement('img');thumb.className='decomposer-preview';thumb.alt=p.name;thumb.hidden=true;
+        const label=document.createElement('div');label.className='decomposer-part-info';
+        const title=document.createElement('strong');title.textContent=p.name;
+        const sub=document.createElement('small');sub.textContent=p.role+' · '+p.anchor+' · '+p.status;
+        const info=document.createElement('small');info.textContent=p.output || p.error || p.next_stage;
+        label.append(title,sub,info);row.append(thumb,label);
+        if(['error','uncertain'].includes(p.status)){
+          const retry=document.createElement('button');retry.className='outline-btn';retry.textContent=decT('Nach Queue-Prüfung zurücksetzen');
+          retry.onclick=async()=>{
+            const yes=await confirmDialog(decT('Job zurücksetzen'),decT('ComfyUI Queue und History geprüft? Alte Aufträge können noch aktiv sein.'),[],decT('Ja, zurücksetzen'));
+            if(!yes)return;
+            try{await request('/api/decomposer/reset',{id:m.id,slug:p.slug,confirmed:true});await decLoadStatus();}
+            catch(e){notify(e.message,true);}
+          };
+          row.append(retry);
+        }
+        host.append(row);
+        if(p.status==='done')decLoadImage(thumb,m.id,p.slug);
+      });
+    }catch(e){notify(e.message,true);}finally{decFetching=false;}
+  }
+  setInterval(()=>{if(page==='decomposer'&&!decBusy)decLoadStatus();},3500);
+  setInterval(()=>{
+    if(page!=='decomposer')return;
+    const snapshot=decTime?.snapshot;
+    $('decElapsed').textContent=snapshot?formatElapsed(snapshot.seconds+(snapshot.live?(Date.now()-decTime.checked)/1000:0)):'—';
+  },1000);
+
   setInterval(()=>{if(page==='optimizer')renderOptTimers();},1000);
 
   loadState();

@@ -26,6 +26,9 @@ from .thumbnails import ThumbnailService
 from .scene_assets import SceneProject
 from .scene_pipeline import SceneRunner
 from .scene_vision import suggest as scene_suggest, list_local_models
+from .decomposer import DecomposerProject
+from .decomposer_vision import propose as decomposer_propose
+from .decomposer_pipeline import DecomposerRunner
 from .optimizer import (BlenderOptimizerRunner, OptimizerOptions, OptimizerStore,
                         scan_high_glbs, find_blender, blender_version)
 
@@ -48,6 +51,9 @@ class DashboardController:
         self.runner: BatchRunner | None = None
         self.scene_runner: SceneRunner | None = None
         self.optimizer_runner: BlenderOptimizerRunner | None = None
+        self.decomposer_runner: DecomposerRunner | None = None
+        self.decomposer_error = ''
+        self.decomposer_error_id = '' 
         self.scene_worker_error = ''
         self.scene_error_id = ''
         self.scanning = False
@@ -137,12 +143,16 @@ class DashboardController:
     def optimizer_running(self) -> bool:
         return bool(self.optimizer_runner and self.optimizer_runner.running)
 
+    @property
+    def decomposer_running(self) -> bool:
+        return bool(self.decomposer_runner and self.decomposer_runner.running)
+
     def start_scan(self, root: str):
         path = Path(root).expanduser().resolve(strict=True)
         if not path.is_dir():
             raise ValueError('Der ausgewählte Asset-Ordner existiert nicht.')
         with self.lock:
-            if self.running or self.scene_running or self.optimizer_running:
+            if self.running or self.scene_running or self.optimizer_running or self.decomposer_running:
                 raise RuntimeError('Während einer Verarbeitung kann der Ordner nicht gewechselt werden.')
             if self.scanning:
                 raise RuntimeError('Der Scanner läuft bereits.')
@@ -278,7 +288,7 @@ class DashboardController:
             current_active = (self._job_active_seconds(current_job, now, active)
                               if current_job else 0.0)
             return {'version': __version__, 'settings': asdict(self.settings), 'scanning': self.scanning,
-                    'running': active, 'scene_running': self.scene_running, 'optimizer_running': self.optimizer_running, 'connection': self.connection,
+                    'running': active, 'scene_running': self.scene_running, 'optimizer_running': self.optimizer_running, 'decomposer_running': self.decomposer_running, 'connection': self.connection,
                     'batch': {'started_at': self.batch_started_at, 'ended_at': self.batch_finished_at,
                               'heartbeat_at': self.batch_heartbeat_at, 'elapsed_seconds': int(elapsed),
                               'outcome': ('running' if active else self.batch_outcome),
@@ -347,7 +357,7 @@ class DashboardController:
 
     def update_settings(self, updates):
         with self.lock:
-            if self.running:
+            if self.running or self.scene_running or self.decomposer_running or self.optimizer_running:
                 raise RuntimeError('Einstellungen während des Batches nicht verändern.')
             s = self._new_settings(updates)
             save_settings(s)
@@ -380,7 +390,7 @@ class DashboardController:
     def save_workflow(self, data):
         if not isinstance(data, dict): raise ValueError('Ungültige Workflow-Einstellungen.')
         with self.lock:
-            if self.running: raise RuntimeError('Workflow nicht während eines aktiven Batches ändern.')
+            if self.running or self.scene_running or self.decomposer_running or self.optimizer_running: raise RuntimeError('Workflow nicht während eines aktiven Batches ändern.')
             s = Settings(**asdict(self.settings))
             for field in ('workflow_path','image_node','output_node','image_input','prefix_input'):
                 if field in data:
@@ -453,7 +463,7 @@ class DashboardController:
     def start_batch(self, replace=False):
         if not isinstance(replace, bool): raise ValueError('Ungültiger Überschreibmodus.')
         with self.lock:
-            if self.running or self.scanning or self.scene_running or self.optimizer_running:
+            if self.running or self.scanning or self.scene_running or self.optimizer_running or self.decomposer_running:
                 raise RuntimeError('Eine Verarbeitung oder ein Scan läuft bereits.')
             if not self.settings.root or not self.asset_index:
                 raise ValueError('Bitte zuerst einen Ordner mit PNG-Dateien scannen.')
@@ -505,7 +515,7 @@ class DashboardController:
 
     def reset_selected(self):
         with self.lock:
-            if self.running or self.scanning or self.scene_running: raise RuntimeError('Zuerst Batch/Scan beenden.')
+            if self.running or self.scanning or self.scene_running or self.decomposer_running or self.optimizer_running: raise RuntimeError('Zuerst Batch/Scan beenden.')
             if not self.selected: raise ValueError('Keine Assets ausgewählt.')
             if not self.settings.root: raise ValueError('Kein Asset-Ordner.')
             runner = self.runner if self.runner and self.runner.root == Path(self.settings.root).resolve() else BatchRunner(self.settings, self._notify)
@@ -618,7 +628,7 @@ class DashboardController:
 
     def scene_prepare(self, data):
         with self.lock:
-            if self.running or self.scene_running or self.scanning or self.optimizer_running:
+            if self.running or self.scene_running or self.scanning or self.optimizer_running or self.decomposer_running:
                 raise RuntimeError('Während eines aktiven Auftrags keine neue Szene vorbereiten.')
             project = self._scene_project()
             scene = project.prepare(data.get('source_path', ''), data.get('name', ''), data.get('items'))
@@ -649,7 +659,7 @@ class DashboardController:
 
     def scene_suggest(self, data):
         with self.lock:
-            if self.running or self.scene_running:
+            if self.running or self.scene_running or self.decomposer_running:
                 raise RuntimeError('Zuerst laufende Generierung beenden.')
             self._scene_project()
         model = data.get('model') or self.settings.ollama_model
@@ -661,7 +671,7 @@ class DashboardController:
 
     def scene_start(self, scene_id, kontext_path='', background_path=''):
         with self.lock:
-            if self.running or self.scene_running or self.scanning or self.optimizer_running:
+            if self.running or self.scene_running or self.scanning or self.optimizer_running or self.decomposer_running:
                 raise RuntimeError('Andere Verarbeitung oder ein Scan läuft bereits.')
             project = self._scene_project()
             project.load(scene_id)
@@ -708,7 +718,7 @@ class DashboardController:
         if confirmed is not True:
             raise ValueError('Bitte zuerst ComfyUI Queue/History prüfen und Rücksetzung bestätigen.')
         with self.lock:
-            if self.scene_running or self.running or self.optimizer_running:
+            if self.scene_running or self.running or self.optimizer_running or self.decomposer_running:
                 raise RuntimeError('Erst laufende Aufträge beenden.')
             project = self._scene_project()
             runner = self.scene_runner if self.scene_runner and self.scene_runner.project.root == project.root else None
@@ -763,7 +773,7 @@ class DashboardController:
         if type(confirm_retry) is not bool:
             raise ValueError('Bestätigung muss Boolean sein.')
         with self.lock:
-            if self.optimizer_running or self.scene_running or self.running or self.scanning:
+            if self.optimizer_running or self.scene_running or self.decomposer_running or self.running or self.scanning:
                 raise RuntimeError('Ein anderer Batch oder Scan läuft bereits.')
             project = self._scene_project()
             opts = OptimizerOptions.parse(options)
@@ -782,6 +792,117 @@ class DashboardController:
             self.optimizer_runner.pause()
             return {'accepted': True}
 
+    def _decomposer_project(self):
+        if not self.settings.root or not Path(self.settings.root).is_dir():
+            raise ValueError('Bitte zuerst einen Projekt-Root auswählen.')
+        return DecomposerProject(Path(self.settings.root))
+
+    def decomposer_status(self, identifier=''):
+        with self.lock:
+            project = self._decomposer_project()
+            listing = project.list()
+            manifest = project.load(identifier) if identifier else None
+            if manifest and manifest.get('state') == 'running' and not self.decomposer_running:
+                # Inform user but never mutate persisted ComfyUI prompt IDs.
+                manifest['state'] = 'interrupted'
+            return {'projects': listing, 'project': manifest, 'running': self.decomposer_running,
+                    'active_id': self.decomposer_runner.scene_id if self.decomposer_running else '',
+                    'worker_error': self.decomposer_error if identifier == self.decomposer_error_id else '',
+                    'server_time': time.time()}
+
+    def decomposer_suggest(self, data):
+        with self.lock:
+            if self.running or self.scene_running or self.decomposer_running or self.optimizer_running:
+                raise RuntimeError('Erkennung nur ohne aktiven Batch erlaubt.')
+            self._decomposer_project()
+        model = data.get('model') or self.settings.ollama_model
+        if not model:
+            raise ValueError('Bitte zuerst ein lokales Vision-Modell auswählen.')
+        parts = decomposer_propose(data.get('source_path', ''), data.get('mode', 'character'),
+                                   model, data.get('reference_path') or None)
+        self.log(f'Decomposer-Vorschläge: {len(parts)} Teile · {data.get("mode", "character")}')
+        return {'parts': parts}
+
+    def decomposer_prepare(self, data):
+        with self.lock:
+            if self.running or self.scene_running or self.decomposer_running or self.optimizer_running or self.scanning:
+                raise RuntimeError('Zuerst laufende Verarbeitung beenden.')
+            project = self._decomposer_project()
+            manifest = project.prepare(data.get('source_path', ''), data.get('name', ''),
+                                       data.get('mode', 'character'), data.get('parts'),
+                                       data.get('reference_path') or None, data.get('auto_3d', False))
+            self.log('Decomposer-Projekt angelegt: ' + manifest['name'])
+            return {'project': manifest}
+
+    def decomposer_start(self, identifier, kontext_path='', background_path=''):
+        with self.lock:
+            if self.running or self.scene_running or self.decomposer_running or self.optimizer_running or self.scanning:
+                raise RuntimeError('Andere Verarbeitung aktiv.')
+            project = self._decomposer_project()
+            manifest = project.load(identifier)
+            if not any(it['status'] in ('pending', 'running') for it in manifest['items']):
+                raise ValueError('Keine ausstehenden Bauteile vorhanden.')
+            context = Path(kontext_path).expanduser() if kontext_path else BASE / 'workflows' / 'scene_flux_kontext_api.json'
+            background = Path(background_path).expanduser() if background_path else BASE / 'workflows' / 'scene_birefnet_api.json'
+
+            def notify(message):
+                self.log('Decomposer: ' + message, 'error' if 'Fehler:' in message else 'info')
+                if message.startswith('Szenenlauf beendet:'):
+                    def rescan():
+                        for _ in range(100):
+                            if not self.decomposer_running and not self.closed.is_set():
+                                try: self.start_scan(self.settings.root)
+                                except Exception as exc: self.log('Decomposer-Scan: ' + str(exc), 'error')
+                                return
+                            time.sleep(.1)
+                    threading.Thread(target=rescan, daemon=True).start()
+
+            def on_error(context, exc):
+                self.decomposer_error = str(exc)[:1200]
+                self.decomposer_error_id = identifier
+                self.log_exception('Decomposer: ' + context + ' [' + identifier + ']', exc)
+
+            runner = DecomposerRunner(project.root, Settings(**asdict(self.settings)), context, background,
+                                      notify, on_error=on_error, on_issue=self.log_exception)
+            self.decomposer_error = ''
+            self.decomposer_error_id = identifier
+            self.decomposer_runner = runner
+            try:
+                runner.start(identifier)
+            except Exception:
+                self.decomposer_runner = None
+                raise
+            return {'accepted': True}
+
+    def decomposer_pause(self):
+        if not self.decomposer_running:
+            raise RuntimeError('Kein Decomposer-Batch aktiv.')
+        self.decomposer_runner.pause()
+        return {'accepted': True}
+
+    def decomposer_reset(self, identifier, slug, confirmed):
+        if confirmed is not True:
+            raise ValueError('Vorher ComfyUI Queue/History prüfen und explizit bestätigen.')
+        with self.lock:
+            if self.running or self.scene_running or self.optimizer_running or self.decomposer_running:
+                raise RuntimeError('Erst laufende Aufträge beenden.')
+            project = self._decomposer_project()
+            runner = object.__new__(DecomposerRunner)
+            runner.project = project
+            runner.thread = None
+            runner.lock = threading.RLock()
+            manifest = runner.reset_error(identifier, slug)
+            project.write_assembly(manifest)
+            self.log('Decomposer-Bauteil nach ComfyUI-Prüfung zurückgesetzt: ' + slug)
+            return {'project': manifest}
+
+    def decomposer_image(self, identifier, slug):
+        project = self._decomposer_project()
+        path = project.image(identifier, slug)
+        if path.stat().st_size > 100 * 1024 * 1024:
+            raise ValueError('Bilddatei ist zu gross.')
+        return self.thumbnails.get(path)
+
     def diagnostics(self, include_paths=False) -> bytes:
         from .diagnostics import build_diagnostics
         if not isinstance(include_paths, bool):
@@ -794,6 +915,8 @@ class DashboardController:
         self.closed.set()
         if self.optimizer_running:
             self.optimizer_runner.pause()
+        if self.decomposer_running:
+            self.decomposer_runner.pause()
         if self.scene_running:
             self.scene_runner.pause()
         if self.running:

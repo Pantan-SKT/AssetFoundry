@@ -1,4 +1,19 @@
-# 3D Asset Generator Batch 1.4.0
+# 3D Asset Generator Batch 1.5.0
+
+## New in v1.5.0 – Asset Decomposer (2D parts)
+
+A new local **Asset Decomposer** supports character sheets, optional contextual images,
+and architecture, props, vehicles and machines. Ollama Vision proposes a validated
+core/attachment hierarchy, optionally followed by automatic 2D generation using
+the existing FLUX Kontext + BiRefNet workflow.
+
+**Implementation boundary:** The release actually produces separated transparent 2D PNGs
+and an assembly **plan**. It does **not** yet provide reliable automatic 3D assembly,
+character mesh retopology, rigging, skinning or precise 3D attachment alignment.
+Character core images stay under `.assetfoundry/decompositions/` and are explicitly
+excluded from generic PNG-to-GLB batch processing. Props/attachments are published
+under `Assets/Decomposed/` for the existing GLB runner.
+
 
 ## New in v1.4.0 – Blender Mesh Optimizer (Runner 03)
 

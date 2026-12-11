@@ -37,6 +37,7 @@
     <div class="nav-section">WORKSPACE</div>
     <nav class="nav" aria-label="Hauptnavigation">
       <button type="button" class="nav-item active" data-page="dashboard"><svg class="icon"><use href="#i-grid"/></svg>Dashboard</button>
+      <button type="button" class="nav-item" data-page="decomposer"><svg class="icon"><use href="#i-workflow"/></svg>Asset Decomposer</button>
       <button type="button" class="nav-item" data-page="scenes"><svg class="icon"><use href="#i-image"/></svg>Szenen → 2D Assets</button>
       <button type="button" class="nav-item" data-page="assets"><svg class="icon"><use href="#i-box"/></svg>Asset-Bibliothek <span id="navAssetCount" class="nav-count">0</span></button>
       <button type="button" class="nav-item" data-page="optimizer"><svg class="icon"><use href="#i-gauge"/></svg>Blender Optimizer</button>
@@ -135,6 +136,38 @@
           <div class="optimizer-actions"><button id="optPause" type="button" class="outline-btn" disabled>Nach aktuellem GLB pausieren</button><button type="button" class="outline-btn btn-diagnostic" data-command="diagnostics">Fehler- &amp; Diagnose-Dump</button></div>
           <div id="optRows" class="optimizer-files" aria-live="polite"><p class="hint-text">Projektordner wählen und High-Poly-GLBs einlesen.</p></div>
         </div>
+      </div>
+    </section>
+
+    <section class="view" id="page-decomposer">
+      <div class="page-heading"><div><div class="overline">ASSET STUDIO / MODULAR EXTRACTION</div><h1>Asset Decomposer</h1><p>Character Sheets, Gebäude und Props automatisch in Core und wiederverwendbare Einzelteile aufteilen.</p></div><button class="outline-btn" type="button" data-command="diagnostics">Fehler- &amp; Diagnose-Dump</button></div>
+      <div class="scene-stepbar"><span><strong>01</strong> Quelle + Profil</span><span><strong>02</strong> Lokale KI</span><span><strong>03</strong> FLUX + BiRefNet</span><span><strong>04</strong> Assembly-Manifest</span></div>
+      <div class="decomposer-notice"><strong>Automatisch bis zur transparenten 2D-Bauteilbibliothek.</strong> Die vollständige 3D-Montage und das Character-Rigging sind noch nicht implementiert. Der Basiskörper wird vor dem normalen 3D-Scanner geschützt; Zubehör und andere Teile sind für die 3D-Generierung vorbereitet. Ein erfolgreiches PNG ist noch kein validierter Character.</div>
+      <div class="scene-grid">
+        <div class="panel scene-config">
+          <div class="panel-heading"><div><h3>01 — Quelle &amp; Modus</h3><p>Projekt-Root wird aus der Asset-Bibliothek übernommen.</p></div></div>
+          <p class="hint-text">Projekt: <strong id="decRoot">Kein Ordner ausgewählt</strong></p>
+          <label class="field"><span>Asset-Typ</span><select class="styled-select" id="decMode"><option value="character">Character / Boss</option><option value="architecture">Gebäude / Architektur</option><option value="prop">Prop / Gegenstand</option><option value="vehicle">Fahrzeug</option><option value="machine">Maschine</option></select></label>
+          <label class="field"><span>Asset-Name</span><input id="decName" type="text" maxlength="90" placeholder="Giant Flesh Monster" /></label>
+          <label class="field"><span>Character Sheet / Objektbild (absoluter Pfad)</span><div class="input-row"><input id="decSource" spellcheck="false" placeholder="C:\Bilder\Boss-Sheet.png"/><button id="decBrowse" class="outline-btn" type="button">Bild wählen</button></div></label>
+          <label class="field"><span>Zusätzliches Szenenbild (optional)</span><div class="input-row"><input id="decReference" spellcheck="false" placeholder="Optional: C:\Bilder\Boss-Szene.png"/><button id="decReferenceBrowse" class="outline-btn" type="button">Bild wählen</button></div></label>
+          <label class="field"><span>Lokales Ollama Vision-Modell</span><select class="styled-select" id="decModel"><option value="">Modelle werden geladen</option></select></label>
+          <label class="decomposer-switch"><input id="decAuto3d" type="checkbox" checked /> Zubehör / Gebäudeteile nach der 2D-Extraktion automatisch mit dem vorhandenen PNG→GLB-Workflow erzeugen (falls konfiguriert)</label>
+          <div class="scene-actions"><button class="outline-btn" id="decDetect" type="button">KI-Bauteile erkennen</button><button class="primary-btn" id="decAuto" type="button">Automatisch erkennen &amp; 2D erzeugen</button></div>
+          <p class="hint-text">Bei ungewöhnlicher Anatomie oder komplexen Bauteilen bitte die generierten Bilder kontrollieren. Keine Cloud-Anfragen.</p>
+        </div>
+        <div class="panel scene-review">
+          <div class="panel-heading"><div><h3>02 — Bauteil-Hierarchie</h3><p>Optional bearbeiten, bevor du freigibst. Core + Attachments / Strukturteile.</p></div><span id="decDraftCount" class="chip neutral">0 Teile</span></div>
+          <div id="decDraft" class="scene-draft-list"><p class="hint-text">Noch keine Bauteile erkannt.</p></div>
+          <div class="scene-actions scene-footer"><button id="decAdd" class="outline-btn" type="button">+ Teil hinzufügen</button><button id="decPrepare" class="accent-btn" type="button">Bauteile freigeben &amp; 2D starten</button></div>
+        </div>
+      </div>
+      <div class="panel scene-process">
+        <div class="panel-heading"><div><h3>03 — Gespeicherte Zerlegungen</h3><p>Nach Neustart verfügbar; originaler Character und Quellen bleiben erhalten.</p></div><button id="decRefresh" class="outline-btn" type="button">Aktualisieren</button></div>
+        <div class="scene-actions"><select id="decSaved" class="styled-select" aria-label="Zerlegung auswählen"><option value="">Noch keine Projekte</option></select><button id="decStartSaved" class="accent-btn" type="button">Ausstehende 2D-Teile starten</button><button id="decPause" class="outline-btn" type="button">Nach Teil pausieren</button><span class="chip neutral" id="decRunStatus">Bereit</span></div>
+        <p class="hint-text" id="decProgress">0 / 0 Teile fertig</p><div class="scene-actions"><span>Gesamtzeit 2D-Produktion:</span><strong id="decElapsed" class="mono-time">—</strong></div>
+        <div class="decomposer-part-list" id="decParts"></div>
+        <p class="hint-text" id="decCapabilities">3D-Montage, anatomische Mesh-Retopologie und Rigging sind spätere spezialisierte Runner – noch keine freigegebenen Ergebnisse.</p>
       </div>
     </section>
 

@@ -22,6 +22,7 @@ from . import __version__
 from .models import settings_file
 from .scene_assets import SceneProject
 from .optimizer import OptimizerStore
+from .decomposer import DecomposerProject
 from .run_progress import tally
 
 # Diagnostic archives must not grow with asset count. This limit is large
@@ -99,6 +100,33 @@ def _scene_snapshot(root: str) -> dict:
     return result
 
 
+def _decomposer_snapshot(root: str) -> dict:
+    """Bounded status-only report: no images, prompts or embedded scene references."""
+    result = {'decompositions': [], 'read_errors': []}
+    if not root or not Path(root).is_dir():
+        return result
+    try:
+        project = DecomposerProject(Path(root))
+        if not project.internal.is_dir():
+            return result
+        folders = sorted((p for p in project.internal.iterdir() if p.is_dir() and not p.is_symlink()),
+                         key=lambda p: p.stat().st_mtime, reverse=True)
+        for folder in folders[:MAX_SCENES]:
+            try:
+                m = project.load(folder.name)
+                result['decompositions'].append({
+                    'id': m['id'], 'name': m['name'], 'mode': m['mode'], 'state': m['state'],
+                    'assembly_state': m.get('assembly_state'), 'rigging_state': m.get('rigging_state'),
+                    'parts': [{k: item.get(k, '') for k in ('name','slug','role','status','stage',
+                               'prompt_id','submitted','phase_done','output','error')}
+                              for item in m['items'][:36] if isinstance(item, dict)]})
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                result['read_errors'].append({'id': folder.name, 'error': str(exc)[:300]})
+    except (OSError, ValueError) as exc:
+        result['read_errors'].append({'id': '(project)', 'error': str(exc)[:300]})
+    return result
+
+
 def build_diagnostics(controller, include_paths: bool = False) -> bytes:
     if not isinstance(include_paths, bool):
         raise ValueError('Ungültige Dump-Option.')
@@ -131,6 +159,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         scene_id = (controller.scene_runner.scene_id if controller.scene_runner else '')
         scene_error = controller.scene_worker_error
         optimizer_running = controller.optimizer_running
+        decomposer_running = controller.decomposer_running
     # The output is deliberately a snapshot: archive creation never mutates job state.
     config = {k: v for k, v in settings.items() if k not in ('root', 'workflow_path', 'blender_path')}
     config['blender_path'] = settings.get('blender_path', '') if include_paths else (Path(settings.get('blender_path', '')).name if settings.get('blender_path') else '')
@@ -157,6 +186,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         'jobs_in_archive': len(job_items),
     }
     scene_data = _scene_snapshot(root)
+    decomposer_data = _decomposer_snapshot(root)
     optimizer_data = {'jobs': {}, 'run': {}, 'read_error': '', 'recent_blender_logs': {}}
     if root and Path(root).is_dir():
         try:
@@ -172,6 +202,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         except (ValueError, OSError) as exc:
             optimizer_data['read_error'] = str(exc)[:350]
     metadata['optimizer_running'] = optimizer_running
+    metadata['decomposer_running'] = decomposer_running
     jobs = []
     for rel, job in job_items:
         jobs.append({'asset': rel, 'state': job.status, 'message': job.message,
@@ -187,6 +218,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
         'diagnose.json': json.dumps(_sanitize_data(metadata, paths, include_paths), indent=2, ensure_ascii=False),
         'jobs.json': json.dumps(_sanitize_data(jobs, paths, include_paths), indent=2, ensure_ascii=False),
         'scenes.json': json.dumps(_sanitize_data(scene_data, paths, include_paths), indent=2, ensure_ascii=False),
+        'decompositions.json': json.dumps(_sanitize_data(decomposer_data, paths, include_paths), indent=2, ensure_ascii=False),
         'optimizer.json': json.dumps(_sanitize_data(optimizer_data, paths, include_paths), indent=2, ensure_ascii=False),
         'recent_events.json': recent_json,
         'activity.log': activity,
@@ -195,7 +227,7 @@ def build_diagnostics(controller, include_paths: bool = False) -> bytes:
             'AssetFoundry Diagnose-Dump\n'
             '------------------------\n'
             'Enthaelt: Umgebung, Systemlast, Einstellungen, Batch-Zeiten, Jobstatus,\n'
-            'Szenen-/Assetstatus, ComfyUI-Prompt-IDs, Blender-Jobstatus, Python-Fehler und Logs.\n'
+            'Szenen-/Decomposer-/Assetstatus, ComfyUI-Prompt-IDs, Blender-Jobstatus, Python-Fehler und Logs.\n'
             'Enthaelt NICHT: PNG, GLB, API-Workflow-JSON, Auth-Token oder API-Schluessel.\n'
             'Es koennen dennoch Dateinamen und Text aus Fehlermeldungen enthalten sein.\n'
             'Bitte den Inhalt vor dem Weitergeben pruefen.\n'

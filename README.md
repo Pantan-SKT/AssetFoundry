@@ -1,4 +1,26 @@
-# 3D Asset Generator Batch 1.4.0
+# 3D Asset Generator Batch 1.5.0
+
+## Neu in v1.5.0 – Asset Decomposer (2D-Bauteile)
+
+Ein zusätzlicher lokaler **Asset Decomposer** unterstützt Character Sheets mit optionalem Szenenbild
+sowie Architektur-, Prop-, Fahrzeug- und Maschinenprofile. Ollama Vision erstellt eine
+validierte Core-/Part-/Attachment-Hierarchie; optional erfolgt die 2D-Generierung automatisch
+über die vorhandene sichere FLUX-Kontext-/BiRefNet-Szenenpipeline. Vorhandene Runner bleiben getrennt.
+
+**WICHTIGER ENTWICKLUNGSSTAND:** Die 2D-Zerlegung, transparente PNG-Publikation,
+Bauteilhierarchie und Assembly-*Planung* sind implementiert. Es gibt noch **keine**
+automatisch zusammengesetzte 3D-Figur, kein vollständiges Rigging, keine anatomische Quad-Retopologie,
+keine präzise 3D-Positionierung und keine zuverlässige Garantie für die Korrektheit KI-generierter
+Basiskörper. Die Anatomie wird derzeit lediglich als Regionsliste gespeichert. Core-Body-Bilder
+der Characters liegen absichtlich unter `.assetfoundry/decompositions/.../core/` und
+werden nicht vom normalen PNG→GLB-Scanner aufgenommen; Zubehör liegt unter
+`Assets/Decomposed/<id>/Attachments/` und kann regulär 3D-generiert werden.
+
+Für den Praxis-Test: Projekt-Root wählen → **Asset Decomposer** → Profil/Quelle/optional
+Szenenbild wählen → Vision-Modell auswählen → **Automatisch erkennen & 2D erzeugen**.
+Die KI-Vorschläge lassen sich vor dem Start auch bearbeiten. Im Projekt wird ein
+`assembly.json` erzeugt; `status: plan_only` bedeutet ausdrücklich: noch keine Montage.
+
 
 ## Neu in v1.4.0 – Blender Mesh Optimizer (Runner 03)
 

@@ -35,6 +35,27 @@ def scan(root: Path) -> list[Asset]:
     root = root.expanduser().resolve(strict=True)
     if not root.is_dir():
         raise ValueError('Kein gültiger Hauptordner.')
+    # Character sheet and scene reference can live inside the project root.
+    # They must never be picked up by the generic PNG->GLB batch after a
+    # registered decomposition.  Source references outside this root are not
+    # stored or used here, and a broken manifest never grants path traversal.
+    excluded = set()
+    manifests_dir = root / '.assetfoundry' / 'decompositions'
+    if manifests_dir.is_dir() and not manifests_dir.is_symlink():
+        import json
+        for manifest in list(manifests_dir.glob('*/manifest.json'))[:2000]:
+            if manifest.is_symlink() or manifest.parent.is_symlink():
+                continue
+            try:
+                data = json.loads(manifest.read_text('utf8'))
+                for key in ('source_input_rel', 'reference_input_rel'):
+                    rel = data.get(key, '')
+                    if isinstance(rel, str) and rel and not rel.startswith(('/', '\\')):
+                        target = (root / rel).resolve()
+                        if target.is_relative_to(root) and target.suffix.lower() == '.png':
+                            excluded.add(target.relative_to(root).as_posix().casefold())
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                continue
     result = []
     for folder, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted((d for d in dirs if d.casefold() not in ('.assetfoundry', 'characters') and
@@ -48,6 +69,7 @@ def scan(root: Path) -> list[Asset]:
                 continue
             target = image.with_suffix('.glb')
             rel = image.relative_to(root).as_posix()
+            if rel.casefold() in excluded: continue
             st = image.stat()
             # Windows is case-insensitive. If an existing GLB differs only in case, use that path.
             actual_glb = next((n for n in files if n.casefold() == target.name.casefold()), None)
