@@ -1,4 +1,10 @@
-# 3D Asset Generator Batch 1.5.0
+# 3D Asset Generator Batch 1.5.1
+
+## New in v1.5.1 – One universal Asset Studio
+
+The former **Scenes → 2D Assets** and **Asset Decomposer** pages have been merged into **Asset Studio · Decomposition**. One source form covers complete scenes, character sheets, buildings, props, vehicles, and machines. The profile selects the existing protected processing path, proposed hierarchy and saved production history. Existing projects and 3D runners remain intact. Inputs and draft parts remain separated per profile when switching. [Technical plan (German)](docs/UPDATEPLAN_1_5_1.md).
+
+**126 offline tests** and 12 subtests passed; simulated Chromium UI test passed. Real Windows / Ollama / ComfyUI validation is still required.
 
 ## New in v1.5.0 – Asset Decomposer (2D parts)
 

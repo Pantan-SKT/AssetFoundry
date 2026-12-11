@@ -1,4 +1,10 @@
-# 3D Asset Generator Batch 1.5.0
+# 3D Asset Generator Batch 1.5.1
+
+## Neu in v1.5.1 – Ein universelles Asset Studio
+
+Die beiden bisher getrennten Oberflächen **„Szenen → 2D Assets“** und **„Asset Decomposer“** sind zu **„Asset Studio · Zerlegung“** zusammengeführt. Dort kannst du direkt zwischen **Komplette Szene**, **Character / Boss**, **Gebäude / Architektur**, **Props**, **Fahrzeugen** und **Maschinen** wählen. Name, Quellbild, Projekt-Root und lokales Vision-Modell werden nur noch an einer Stelle angegeben. Das ausgewählte Profil steuert die Vorschläge, die Core-/Attachment-Regeln und die 2D-Produktionsübersicht. Beim Wechsel zwischen Profilen bleiben deren Entwürfe im aktuellen Lauf getrennt. Die bisherigen Projekte und Runner bleiben unverändert. [Technischer Plan](docs/UPDATEPLAN_1_5_1.md).
+
+**126 Offline-Tests** (plus 12 Subtests) und ein simuliertes Chromium-UI-Szenario bestanden. Echte Windows-/Ollama-/ComfyUI-Durchläufe weiterhin erforderlich.
 
 ## Neu in v1.5.0 – Asset Decomposer (2D-Bauteile)
 
@@ -16,7 +22,7 @@ der Characters liegen absichtlich unter `.assetfoundry/decompositions/.../core/`
 werden nicht vom normalen PNG→GLB-Scanner aufgenommen; Zubehör liegt unter
 `Assets/Decomposed/<id>/Attachments/` und kann regulär 3D-generiert werden.
 
-Für den Praxis-Test: Projekt-Root wählen → **Asset Decomposer** → Profil/Quelle/optional
+Für den Praxis-Test: Projekt-Root wählen → **Asset Studio · Zerlegung** → Profil/Quelle/optional
 Szenenbild wählen → Vision-Modell auswählen → **Automatisch erkennen & 2D erzeugen**.
 Die KI-Vorschläge lassen sich vor dem Start auch bearbeiten. Im Projekt wird ein
 `assembly.json` erzeugt; `status: plan_only` bedeutet ausdrücklich: noch keine Montage.
@@ -33,7 +39,7 @@ Eigene Oberfläche **Blender Optimizer**: bestehende High-Poly-GLBs scannen, Mod
 
 ## Neu in 1.3.3 – Szenen-Laufzeiten und direkte PNG-Bildvorschau
 
-Unter **Szenen → 2D Assets → Vorbereitete Szenen und 2D-Produktion** werden die bereits erzeugten transparenten PNGs jetzt **direkt als Thumbnails** angezeigt. Die frühere Vorschau-Schaltfläche entfällt; für eine grosse Ansicht einfach auf das Bild klicken. Die Anzeige verwendet ausschliesslich die lokale token-geschützte Thumbnail-API (keine Cloud).
+Unter **Asset Studio · Zerlegung → Gespeicherte Produktionen** werden die bereits erzeugten transparenten PNGs jetzt **direkt als Thumbnails** angezeigt. Die frühere Vorschau-Schaltfläche entfällt; für eine grosse Ansicht einfach auf das Bild klicken. Die Anzeige verwendet ausschliesslich die lokale token-geschützte Thumbnail-API (keine Cloud).
 
 Zusätzlich zeigt der neue Zeitbereich die **aktive Gesamtdauer der 2D-Produktion**, das **aktuelle bzw. zuletzt verarbeitete Asset** und **dessen Bearbeitungszeit**. Laufende Zeiten aktualisieren sich sekündlich, fertige Werte werden persistent im Szenenmanifest gespeichert. Pausen werden nicht mitgezählt. Die genaue Zeit früherer v1.3.2-Läufe wurde noch nicht gespeichert und erscheint daher als **`—`**. Bereits vorhandene PNGs werden hingegen sofort als Bild angezeigt.
 
@@ -45,7 +51,7 @@ Zusätzlich zeigt der neue Zeitbereich die **aktive Gesamtdauer der 2D-Produktio
 
 **Fix für `[WinError 5] Zugriff verweigert` beim Speichern von `manifest.json`.** Temporäre Windows-Dateisperren beim atomaren Austausch werden bis zu drei Sekunden lang mit Backoff erneut geprüft. Ein dauerhaft blockiertes Manifest beendet den Szenen-Worker kontrolliert und nachvollziehbar, statt eine zweite Exception zu verursachen. Bereits eingereichte ComfyUI-Aufträge werden **niemals automatisch nochmals gestartet**.
 
-Ein **Fehler- & Diagnose-Dump** ist nun oben auf allen Seiten, direkt unter **Szenen → 2D Assets**, sowie bei einem Szenenfehler im Warnbanner verfügbar. Das ZIP enthält zusätzlich `scenes.json`, Szenen-/Asset-Status und vollständige aufgezeichnete Python-Fehler. Es enthält keine PNG-/GLB-Dateien oder Workflow-JSONs. Absolute Pfade sind standardmässig verdeckt; trotzdem das ZIP vor dem Teilen prüfen.
+Ein **Fehler- & Diagnose-Dump** ist nun oben auf allen Seiten, direkt unter **Asset Studio · Zerlegung**, sowie bei einem Szenenfehler im Warnbanner verfügbar. Das ZIP enthält zusätzlich `scenes.json`, Szenen-/Asset-Status und vollständige aufgezeichnete Python-Fehler. Es enthält keine PNG-/GLB-Dateien oder Workflow-JSONs. Absolute Pfade sind standardmässig verdeckt; trotzdem das ZIP vor dem Teilen prüfen.
 
 **94 Python-Offline-Tests bestanden.** Die Diagnose und Windows-Sperrbehandlung wurden in Simulationen geprüft; ein echter ComfyUI-/Windows-/GPU-Durchlauf auf deinem Rechner ist weiterhin notwendig. [Technischer Plan und Wiederaufnahme](docs/UPDATEPLAN_1_3_2.md).
 
@@ -53,7 +59,7 @@ Ein **Fehler- & Diagnose-Dump** ist nun oben auf allen Seiten, direkt unter **Sz
 
 ## Neu in 1.3.0 – Szenenbilder in transparente Einzelassets zerlegen
 
-AssetFoundry besitzt jetzt den zusätzlichen Menüpunkt **„Szenen → 2D Assets“**. Du kannst einen lokalen Projekt-Root wählen, eine JPG-/PNG-/WebP-Szene laden, mit einem **lokal installierten Ollama-Vision-Modell** einzelne sichtbare Objekte vorschlagen lassen, die Liste manuell prüfen und freigeben. Anschliessend erzeugt die separate 2D-Pipeline mit den **beiden mitgelieferten ComfyUI-Workflows** pro Objekt eine freigestellte PNG-Datei.
+AssetFoundry besitzt den Menüpunkt **„Asset Studio · Zerlegung“**. Du kannst einen lokalen Projekt-Root wählen, eine JPG-/PNG-/WebP-Szene laden, mit einem **lokal installierten Ollama-Vision-Modell** einzelne sichtbare Objekte vorschlagen lassen, die Liste manuell prüfen und freigeben. Anschliessend erzeugt die separate 2D-Pipeline mit den **beiden mitgelieferten ComfyUI-Workflows** pro Objekt eine freigestellte PNG-Datei.
 
 **Ablauf:** Szene → Ollama-Objektvorschläge → Freigabe → FLUX Kontext (isoliertes Einzelobjekt) → BiRefNet (Transparenz) → `Assets/<Szene>/<Kategorie>/<Asset>.png` → bestehende PNG→GLB-Generierung. Szenenoriginal, Zwischenbilder und Manifeste liegen ausschliesslich unter `.assetfoundry/scenes/`, damit der 3D-Scanner sie nicht versehentlich verarbeitet.
 
@@ -65,7 +71,7 @@ AssetFoundry besitzt jetzt den zusätzlichen Menüpunkt **„Szenen → 2D Asset
 
 ---
 
-**Oberfläche (Deutsch / English):** Dashboard · Szenen → 2D Assets · Asset-Bibliothek · Workflow · Systemmonitor · Protokoll · Diagnose-Dump
+**Oberfläche (Deutsch / English):** Dashboard · Asset Studio · Zerlegung · Asset-Bibliothek · Workflow · Systemmonitor · Protokoll · Diagnose-Dump
 
 ![3D Asset Generator Batch – Dashboard Deutsch (Testdaten)](docs/preview-dashboard-de.png)
 

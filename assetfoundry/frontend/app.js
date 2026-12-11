@@ -151,17 +151,17 @@
     try { const r = await request(path, obj); if (message) notify(message); await loadState(); return r; }
     catch (e) { notify(e.message, true); throw e; }
   }
-  const labels = { dashboard:'Übersicht', scenes:'Szenen-Produktion', decomposer:'Asset Decomposer', assets:'Asset-Bibliothek', optimizer:'Blender Optimizer', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
+  const labels = { dashboard:'Übersicht', scenes:'Asset Studio · Zerlegung', decomposer:'Asset Studio · Zerlegung', assets:'Asset-Bibliothek', optimizer:'Blender Optimizer', workflow:'Workflow', system:'System & Leistung', logs:'Aktivitätsprotokoll' };
   const L = key => t(labels[key] || key);
   function navigate(next) {
+    if (next === 'decomposer') next = 'scenes'; // Old bookmarks continue to work.
     page = next;
     document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'page-'+next));
     document.querySelectorAll('.nav-item').forEach(e => e.classList.toggle('active', e.dataset.page === next));
     $('crumb').textContent = L(next);
     if (next === 'workflow') inspectWorkflow(true);
-    if (next === 'scenes') {if (!sceneModelsLoaded) sceneFetchModels();loadSceneStatus();}
+    if (next === 'scenes') {if (!sceneModelsLoaded) sceneFetchModels(); if(isUniversalScene())loadSceneStatus();else decLoadStatus();}
     if (next === 'optimizer') loadOptimizer();
-    if (next === 'decomposer') {decLoadModels();decLoadStatus();}
     if (next === 'assets') setTimeout(() => $('assetSearch').focus(), 60);
     loadState();
     window.scrollTo({top:0, behavior:'smooth'});
@@ -516,8 +516,7 @@
       document.querySelectorAll('[data-language-picker]').forEach(e=>e.value=next);
       $('crumb').textContent=L(page);
       if (state) {state.settings.language=next; render(state);}
-      if (page === 'scenes') {renderSceneDraft(); loadSceneStatus();}
-      if (page === 'decomposer') {decRenderDraft(); decLoadStatus();}
+      if (page === 'scenes') {setStudioMode($('productionMode').value);if(isUniversalScene()){renderSceneDraft();loadSceneStatus();}else{decRenderDraft();decLoadStatus();}}
       if (workflowInfo) {
         setText('workflowSummary', `${workflowInfo.nodes} ${t('Nodes erkannt')} · ${workflowInfo.images.length} ${t('Bild-Eingänge')} · ${workflowInfo.outputs.length} ${t('mögliche GLB-Exporte')}`);
         setText('workflowState', t('Workflow analysiert'));
@@ -589,7 +588,7 @@
       (live && since > 0 ? Math.max(0,serverNow-since) : 0),live:live && since > 0};
   }
   function renderSceneTimes() {
-    if (!sceneTimerData || page !== 'scenes') return;
+    if (!sceneTimerData || page !== 'scenes' || !isUniversalScene()) return;
     const {total,last,itemTimes,at} = sceneTimerData;
     const liveAge = Math.max(0,(Date.now()-at)/1000);
     const stamp = timer => timer ? formatElapsed(timer.seconds + (timer.live ? liveAge : 0)) : '—';
@@ -688,6 +687,12 @@
     $('sceneDraftList').lastElementChild?.querySelector('input')?.focus();
   };
   $('sceneSuggest').onclick=async()=>{
+    if (!isUniversalScene()) {
+      decSetBusy(true);
+      try {await decDetect();notify(decT('Bauteilvorschläge geladen.'));}
+      catch(e){notify(e.message,true);}
+      finally{decSetBusy(false);}return;
+    }
     const source_path=$('sceneSource').value.trim(),model=$('sceneModel').value;
     if(!source_path){notify(sceneT('Bitte zuerst ein Szenenbild wählen.'),true);return;}
     if(!model){notify(sceneT('Vision-Modell in Ollama wählen.'),true);return;}
@@ -871,7 +876,7 @@
     if(scenePreviewObjectUrl)URL.revokeObjectURL(scenePreviewObjectUrl);scenePreviewObjectUrl='';
   };
   // Poll scene progress independently without changing draft inputs during review.
-  setInterval(()=>{if(page==='scenes' && !sceneBusy)loadSceneStatus();},3000);
+  setInterval(()=>{if(page==='scenes' && isUniversalScene() && !sceneBusy)loadSceneStatus();},3000);
 
 
   // Runner 03: Blender optimizer. Its queue is intentionally independent of PNG/ComfyUI.
@@ -970,7 +975,7 @@
   };
   setInterval(()=>{if(page==='optimizer'&&!optBusy)loadOptimizer();},3500);
   // v1.5 Asset Decomposer: 2D orchestration is real; 3D rigging remains a quality-gated future stage.
-  let decRootValue='', decDraft=[], decId='', decBusy=false, decModelsLoaded=false, decFetching=false, decThumbnailUrls=[], decTime=null;
+  let decRootValue='', decDraft=[], decId='', decBusy=false, decFetching=false, decThumbnailUrls=[], decTime=null;
   const decT = phrase => t(phrase);
   function decReadDraft(){
     return decDraft.map(part=>({name:part.name.trim(),role:part.role,detail:part.detail.trim(),anchor:part.anchor}));
@@ -999,31 +1004,22 @@
     if(!decDraft.length){const p=document.createElement('p');p.className='hint-text';p.textContent=decT('Noch keine Bauteile erkannt.');host.append(p);}
   }
   function decFields(){
-    return {source_path:$('decSource').value.trim(),reference_path:$('decReference').value.trim(),
-      name:$('decName').value.trim(),mode:$('decMode').value,model:$('decModel').value,auto_3d:$('decAuto3d').checked};
+    return {source_path:$('sceneSource').value.trim(),reference_path:$('decReference').value.trim(),
+      name:$('sceneName').value.trim(),mode:$('productionMode').value,model:$('sceneModel').value,auto_3d:$('decAuto3d').checked};
   }
   function decSetBusy(value){
-    decBusy=value;['decDetect','decAuto','decPrepare','decAdd'].forEach(id=>$(id).disabled=value);
+    decBusy=value;['sceneSuggest','decAuto','decPrepare','decAdd','sceneRefreshModels'].forEach(id=>$(id).disabled=value);
   }
   async function decLoadModels(){
-    if(decModelsLoaded)return;
-    try{
-      const data=await request('/api/ollama/models');
-      const sel=$('decModel');sel.replaceChildren();sel.add(new Option(decT('Vision-Modell wählen'),''));
-      (data.models||[]).forEach(m=>sel.add(new Option(m.name+(m.vision_hint?' · Vision':''),m.name)));
-      sel.value=data.selected || (data.models||[]).find(m=>m.vision_hint)?.name || '';
-      decModelsLoaded=true;
-    }catch(e){notify(e.message,true);}
+    if(!sceneModelsLoaded)await sceneFetchModels();
   }
   async function decChoose(which){
     try{
       const result=await request('/api/choose-scene',{});
       if(result.path){$(which).value=result.path;
-        if(which==='decSource'&&!$('decName').value.trim())$('decName').value=result.path.split(/[\\/]/).pop().replace(/\.[^.]+$/,'').replace(/[-_]/g,' ').slice(0,90);
       }
     }catch(e){notify(e.message,true);}
   }
-  $('decBrowse').onclick=()=>decChoose('decSource');
   $('decReferenceBrowse').onclick=()=>decChoose('decReference');
   $('decAdd').onclick=()=>{if(decDraft.length>=36)return notify(decT('Maximal 36 Bauteile.'),true);
     decDraft.push({name:'',role:'attachment',detail:'',anchor:'root'});decRenderDraft();};
@@ -1039,7 +1035,6 @@
     if(start)await request('/api/decomposer/start',{id:decId});
     await decLoadStatus();return created;
   }
-  $('decDetect').onclick=async()=>{decSetBusy(true);try{await decDetect();notify(decT('Bauteilvorschläge geladen.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
   $('decAuto').onclick=async()=>{decSetBusy(true);try{await decDetect();await decPrepare(true);notify(decT('Automatische 2D-Produktion gestartet.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
   $('decPrepare').onclick=async()=>{decSetBusy(true);try{await decPrepare(true);notify(decT('2D-Produktion gestartet.'));}catch(e){notify(e.message,true);}finally{decSetBusy(false);}};
   $('decSaved').onchange=e=>{decId=e.target.value;decLoadStatus();};
@@ -1061,14 +1056,18 @@
     decFetching=true;
     try{
       if(decRootValue!==state.settings.root){decRootValue=state.settings.root;decId='';}
-      $('decRoot').textContent=state.settings.root;
       let data=await request('/api/decomposer/state'+(decId?'?'+new URLSearchParams({id:decId}):''));
-      if(!decId&&data.projects?.length){decId=data.projects[data.projects.length-1].id;
+      const selectedMode=$('productionMode').value;
+      if (isUniversalScene()) return;
+      const projects=(data.projects||[]).filter(project=>project.mode===selectedMode);
+      if(decId&&!projects.some(project=>project.id===decId))decId='';
+      if(!decId&&projects.length){decId=projects[projects.length-1].id;
         data=await request('/api/decomposer/state?'+new URLSearchParams({id:decId}));}
+      if ($('productionMode').value!==selectedMode) return; // Ignore stale mode-switch responses.
       const select=$('decSaved');select.replaceChildren();select.add(new Option(decT('Projekt wählen'),''));
-      (data.projects||[]).forEach(project=>select.add(new Option(project.name+' · '+project.done+'/'+project.parts,project.id)));
+      projects.forEach(project=>select.add(new Option(project.name+' · '+project.done+'/'+project.parts,project.id)));
       select.value=decId;
-      const m=data.project;
+      const m=data.project?.mode===selectedMode?data.project:null;
       $('decRunStatus').textContent=data.worker_error||(m?(m.state+' · GLB: '+(m['3d_state']||'manual')):decT('Bereit'));
       $('decStartSaved').disabled=!m||data.running||!m.items.some(x=>['pending','running'].includes(x.status));
       $('decPause').disabled=!data.running;
@@ -1102,12 +1101,68 @@
       });
     }catch(e){notify(e.message,true);}finally{decFetching=false;}
   }
-  setInterval(()=>{if(page==='decomposer'&&!decBusy)decLoadStatus();},3500);
+  setInterval(()=>{if(page==='scenes'&&!isUniversalScene()&&!decBusy)decLoadStatus();},3500);
   setInterval(()=>{
-    if(page!=='decomposer')return;
+    if(page!=='scenes'||isUniversalScene())return;
     const snapshot=decTime?.snapshot;
     $('decElapsed').textContent=snapshot?formatElapsed(snapshot.seconds+(snapshot.live?(Date.now()-decTime.checked)/1000:0)):'—';
   },1000);
+
+  // Single universal studio: the selected profile changes the validation, draft and
+  // production controller, not the navigation or the common source/model fields.
+  // Legacy /api/scene and /api/decomposer manifests remain untouched and readable.
+  function isUniversalScene(){return $('productionMode').value === 'scene';}
+  const studioInputs=new Map(), studioDrafts=new Map(), studioJobs=new Map();
+  let activeStudioMode=null;
+  function setStudioMode(mode){
+    const valid=['scene','character','architecture','prop','vehicle','machine'];
+    const selected=valid.includes(mode)?mode:'scene';
+    if(activeStudioMode && activeStudioMode!==selected){
+      studioInputs.set(activeStudioMode,{name:$('sceneName').value,source:$('sceneSource').value,
+        reference:$('decReference').value});
+      if(activeStudioMode!=='scene'){
+        studioDrafts.set(activeStudioMode,decDraft.map(part=>({...part})));
+        studioJobs.set(activeStudioMode,decId);
+      }
+    }
+    $('productionMode').value=selected;
+    if(activeStudioMode!==selected){
+      const saved=studioInputs.get(selected)||{};
+      $('sceneName').value=saved.name||'';
+      $('sceneSource').value=saved.source||'';
+      $('decReference').value=saved.reference||'';
+      if(selected!=='scene'){
+        decDraft=(studioDrafts.get(selected)||[]).map(part=>({...part}));
+        decId=studioJobs.get(selected)||'';
+      }
+      activeStudioMode=selected;
+    }
+    const simple=isUniversalScene();
+    const visibility=(id,show)=>{$(id).hidden=!show;};
+    ['universalReference','universalAuto3d','universalNotice','decDraftCount','decDraft',
+      'decAdd','decPrepare','decAuto','decRefresh','universalDecomposerProgress'].forEach(id=>visibility(id,!simple));
+    ['sceneDraftCount','sceneDraftList','sceneAdd','scenePrepare','sceneRefresh',
+      'universalSceneProgress','sceneRunStatus'].forEach(id=>visibility(id,simple));
+    if(!simple)$('sceneErrorBanner').hidden=true;
+    $('universalNameLabel').textContent=simple?t('Name der Szene'):t('Asset-Name');
+    $('universalSourceLabel').textContent=simple?t('Szenenbild (absoluter lokaler Pfad)'):
+      $('productionMode').value==='character'?t('Character Sheet / Quellbild (absoluter lokaler Pfad)'):t('Objektbild (absoluter lokaler Pfad)');
+    $('universalReviewHeading').textContent=simple?t('02 — Asset-Liste überprüfen'):t('02 — Bauteil-Hierarchie überprüfen');
+    $('universalReviewHelp').textContent=simple?t('Entferne unnötige Vorschläge oder ergänze fehlende Objekte.'):
+      t('Core, Attachments und Strukturteile prüfen; bei Characters bleibt der Basiskörper geschützt.');
+    $('sceneSuggest').textContent=simple?t('Assets erkennen'):t('KI-Bauteile erkennen');
+    $('sceneVisionMessage').textContent=simple?t('Szenenobjekte lokal erkennen und als PNG freistellen.'):
+      t('Erkennung nach Asset-Typ; die KI schlägt Core und Zubehör bzw. Gebäudeteile vor.');
+    $('sceneName').placeholder=simple?'Steampunk Arena':$('productionMode').value==='character'?'Giant Flesh Monster':'Steampunk House';
+    $('sceneSource').placeholder=simple?'C:\\Szenen\\arena.png':'C:\\Bilder\\Asset.png';
+    if(simple){renderSceneDraft();if(page==='scenes')loadSceneStatus();}
+    else{decRenderDraft();if(page==='scenes')decLoadStatus();}
+    try{localStorage.setItem('assetfoundry-studio-mode',$('productionMode').value);}catch(_){/* optional */}
+  }
+  $('productionMode').onchange=e=>setStudioMode(e.target.value);
+  let savedStudioMode='scene';
+  try{savedStudioMode=localStorage.getItem('assetfoundry-studio-mode')||'scene';}catch(_){/* optional */}
+  setStudioMode(savedStudioMode);
 
   setInterval(()=>{if(page==='optimizer')renderOptTimers();},1000);
 

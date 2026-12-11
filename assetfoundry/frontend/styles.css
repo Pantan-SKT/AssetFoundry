@@ -188,3 +188,12 @@
 
 .decomposer-switch{display:flex;align-items:center;gap:10px;color:#b3c4df;line-height:1.45;font-size:12px;margin:10px 0 15px}
 .decomposer-switch input{accent-color:#8b88fe;min-width:17px;width:17px;height:17px}
+
+/* v1.5.1 One universal Asset Studio. Hidden modes are genuinely inactive in layout.
+   They reuse the same project, image picker and Ollama selector. */
+#page-scenes [hidden]{display:none!important}
+#page-scenes .universal-type-field{margin:16px 0 19px}
+#page-scenes .decomposer-notice{margin-bottom:18px}
+#page-scenes .scene-process{margin-top:8px}
+#page-scenes #universalDecomposerProgress .decomposer-part-list{margin-top:14px}
+@media(max-width:1080px){#page-scenes .scene-grid{grid-template-columns:1fr}}
